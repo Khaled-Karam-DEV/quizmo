@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { HostLobby } from "@/components/host-lobby";
+import { HostStage } from "@/components/host-stage";
 import { StageHeader } from "@/components/stage-header";
 import { normalizePin } from "@/lib/quizmo/session";
 
 export const metadata: Metadata = {
-  title: "Host Lobby — Quizmo",
-  description: "Share the 6-digit room PIN or QR code and watch players join live.",
+  title: "Host Stage — Quizmo",
+  description: "Run live rounds with a 6-digit room PIN, QR code, real-time timer, and podium.",
 };
 
 interface HostPageProps {
@@ -17,7 +17,7 @@ interface HostPageProps {
 async function HostPageContent({ params, searchParams }: HostPageProps) {
   const { pin } = await params;
   const { demo } = await searchParams;
-  return <HostLobby pin={normalizePin(pin)} isDemoMode={demo === "1"} />;
+  return <HostStage pin={normalizePin(pin)} isDemoMode={demo === "1"} />;
 }
 
 function HostPageFallback() {

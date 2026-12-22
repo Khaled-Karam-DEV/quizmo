@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { PlayerLobby } from "@/components/player-lobby";
+import { PlayerStage } from "@/components/player-stage";
 import { StageHeader } from "@/components/stage-header";
 import { normalizePin } from "@/lib/quizmo/session";
 
 export const metadata: Metadata = {
-  title: "Waiting Lobby — Quizmo",
-  description: "Connected to the live Quizmo stage. Waiting for the host to start.",
+  title: "Live Stage — Quizmo",
+  description: "Play along live in Quizmo with synced questions, instant feedback, and rankings.",
 };
 
 interface PlayPageProps {
@@ -15,7 +15,7 @@ interface PlayPageProps {
 
 async function PlayPageContent({ params }: PlayPageProps) {
   const { pin } = await params;
-  return <PlayerLobby pin={normalizePin(pin)} />;
+  return <PlayerStage pin={normalizePin(pin)} />;
 }
 
 function PlayPageFallback() {

@@ -13,6 +13,7 @@ import type {
 
 const ROOM_BROADCAST_EVENTS: RoomBroadcastEvent[] = [
   "question_start",
+  "answer_submitted",
   "answer_lock",
   "reveal_results",
   "leaderboard",

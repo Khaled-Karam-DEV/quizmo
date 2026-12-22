@@ -1,10 +1,12 @@
 import { getSupabaseClient } from "@/lib/supabase/client";
 import type {
+  Answer,
   ChoiceTuple,
   Player,
   Question,
   Quiz,
   Room,
+  RoomStatus,
 } from "@/lib/supabase/types";
 import { normalizePin } from "./session";
 
@@ -268,4 +270,164 @@ export async function joinRoomAsPlayer(
   }
 
   return player;
+}
+
+export interface RoomStatePatch {
+  status?: RoomStatus;
+  current_question_index?: number;
+  question_started_at?: string | null;
+}
+
+/**
+ * Updates live room state columns (status, active question index, start timestamp).
+ */
+export async function updateRoomState(
+  roomId: string,
+  patch: RoomStatePatch
+): Promise<Room> {
+  const supabase = getSupabaseClient();
+  const { data: room, error } = await supabase
+    .from("rooms")
+    .update(patch)
+    .eq("id", roomId)
+    .select("*")
+    .single();
+
+  if (error || !room) {
+    throw new Error(error?.message ?? "Failed to update room state.");
+  }
+
+  return room;
+}
+
+export interface SubmitAnswerInput {
+  roomId: string;
+  questionId: string;
+  playerId: string;
+  choiceIndex: number;
+  elapsedMs: number;
+}
+
+/**
+ * Locks a player's answer for a question. Treats duplicate unique-constraint
+ * submissions (Postgres code 23505) gracefully as already locked.
+ */
+export async function submitPlayerAnswer(
+  input: SubmitAnswerInput
+): Promise<{ inserted: boolean }> {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.from("answers").insert({
+    room_id: input.roomId,
+    question_id: input.questionId,
+    player_id: input.playerId,
+    choice_index: input.choiceIndex,
+    elapsed_ms: Math.max(0, Math.round(input.elapsedMs)),
+    points_awarded: 0,
+  });
+
+  if (!error) {
+    return { inserted: true };
+  }
+
+  if (error.code === "23505") {
+    return { inserted: false };
+  }
+
+  throw new Error(error.message ?? "Failed to submit answer.");
+}
+
+/**
+ * Fetches all locked answers for a room's question (used by host reveal tally).
+ */
+export async function getQuestionAnswers(
+  roomId: string,
+  questionId: string
+): Promise<Answer[]> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from("answers")
+    .select("*")
+    .eq("room_id", roomId)
+    .eq("question_id", questionId);
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to load question answers.");
+  }
+
+  return data ?? [];
+}
+
+/**
+ * Fetches a single player's locked answer for reload recovery mid-question.
+ */
+export async function getPlayerAnswerForQuestion(
+  roomId: string,
+  questionId: string,
+  playerId: string
+): Promise<Answer | null> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from("answers")
+    .select("*")
+    .eq("room_id", roomId)
+    .eq("question_id", questionId)
+    .eq("player_id", playerId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to load existing answer.");
+  }
+
+  return data ?? null;
+}
+
+/**
+ * Persists a player's authoritative score and streak after a question reveal.
+ */
+export async function updatePlayerScoreAndStreak(
+  playerId: string,
+  score: number,
+  streak: number
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase
+    .from("players")
+    .update({
+      score: Math.max(0, Math.round(score)),
+      streak: Math.max(0, Math.round(streak)),
+    })
+    .eq("id", playerId);
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to update player score.");
+  }
+}
+
+/**
+ * Inserts simulated bot players (`is_bot: true`) into a live room.
+ */
+export async function insertDemoBots(
+  roomId: string,
+  nicknames: string[]
+): Promise<Player[]> {
+  if (nicknames.length === 0) return [];
+  const supabase = getSupabaseClient();
+  const rows = nicknames.map((nickname) => ({
+    room_id: roomId,
+    nickname: nickname.trim().slice(0, 28),
+    score: 0,
+    streak: 0,
+    is_bot: true,
+  }));
+
+  const { data, error } = await supabase
+    .from("players")
+    .insert(rows)
+    .select("*");
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to add demo bots.");
+  }
+
+  return data ?? [];
 }

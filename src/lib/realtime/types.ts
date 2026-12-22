@@ -21,9 +21,22 @@ export interface QuestionStartPayload {
   questionStartedAt: string;
 }
 
+export interface AnswerSubmittedPayload {
+  questionId: string;
+  playerId: string;
+}
+
 export interface AnswerLockPayload {
   questionId: string;
   lockedAt: string;
+}
+
+export interface PlayerRevealOutcome {
+  choiceIndex: number | null;
+  isCorrect: boolean;
+  pointsAwarded: number;
+  totalScore: number;
+  streak: number;
 }
 
 export interface RevealResultsPayload {
@@ -31,6 +44,7 @@ export interface RevealResultsPayload {
   correctIndex: number;
   counts: [number, number, number, number];
   totalAnswers: number;
+  playerOutcomes: Record<string, PlayerRevealOutcome>;
 }
 
 export interface LeaderboardEntry {
@@ -56,6 +70,7 @@ export interface PodiumPayload {
 
 export interface RoomBroadcastEventMap {
   question_start: QuestionStartPayload;
+  answer_submitted: AnswerSubmittedPayload;
   answer_lock: AnswerLockPayload;
   reveal_results: RevealResultsPayload;
   leaderboard: LeaderboardPayload;
