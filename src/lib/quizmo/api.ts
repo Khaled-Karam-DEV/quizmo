@@ -1,0 +1,271 @@
+import { getSupabaseClient } from "@/lib/supabase/client";
+import type {
+  ChoiceTuple,
+  Player,
+  Question,
+  Quiz,
+  Room,
+} from "@/lib/supabase/types";
+import { normalizePin } from "./session";
+
+export interface QuizSummary {
+  id: string;
+  title: string;
+  description: string | null;
+  is_demo: boolean;
+  created_at: string;
+  questionCount: number;
+}
+
+export interface CreateQuestionInput {
+  prompt: string;
+  choices: ChoiceTuple;
+  correctIndex: number;
+  timerSec: number;
+}
+
+export interface CreateQuizInput {
+  title: string;
+  description?: string;
+  questions: CreateQuestionInput[];
+}
+
+export interface RoomBundle {
+  room: Room;
+  quiz: Quiz;
+  questions: Question[];
+  players: Player[];
+}
+
+/**
+ * Generates a random 6-digit room PIN (100000–999999).
+ */
+export function generateSixDigitPin(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+/**
+ * Lists all quizzes ordered with demo quizzes first, paired with question counts.
+ */
+export async function listQuizzesWithCounts(): Promise<QuizSummary[]> {
+  const supabase = getSupabaseClient();
+
+  const [quizzesResult, questionsResult] = await Promise.all([
+    supabase
+      .from("quizzes")
+      .select("id, title, description, is_demo, created_at")
+      .order("is_demo", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase.from("questions").select("quiz_id"),
+  ]);
+
+  if (quizzesResult.error) {
+    throw new Error(quizzesResult.error.message);
+  }
+  if (questionsResult.error) {
+    throw new Error(questionsResult.error.message);
+  }
+
+  const countByQuiz = new Map<string, number>();
+  for (const row of questionsResult.data) {
+    countByQuiz.set(row.quiz_id, (countByQuiz.get(row.quiz_id) ?? 0) + 1);
+  }
+
+  return quizzesResult.data.map((quiz) => ({
+    ...quiz,
+    questionCount: countByQuiz.get(quiz.id) ?? 0,
+  }));
+}
+
+/**
+ * Inserts a new quiz (`is_demo: false` per RLS policy) and its ordered questions.
+ */
+export async function createQuizWithQuestions(
+  input: CreateQuizInput
+): Promise<{ quiz: Quiz; questions: Question[] }> {
+  const supabase = getSupabaseClient();
+
+  const trimmedTitle = input.title.trim();
+  const trimmedDescription = input.description?.trim() || null;
+
+  const { data: quiz, error: quizError } = await supabase
+    .from("quizzes")
+    .insert({
+      title: trimmedTitle,
+      description: trimmedDescription,
+      is_demo: false,
+    })
+    .select("*")
+    .single();
+
+  if (quizError || !quiz) {
+    throw new Error(quizError?.message ?? "Failed to create quiz.");
+  }
+
+  const questionRows = input.questions.map((question, index) => ({
+    quiz_id: quiz.id,
+    order_index: index,
+    prompt: question.prompt.trim(),
+    choices: question.choices.map((choice) => choice.trim()) as ChoiceTuple,
+    correct_index: question.correctIndex,
+    timer_sec: question.timerSec,
+  }));
+
+  const { data: questions, error: questionsError } = await supabase
+    .from("questions")
+    .insert(questionRows)
+    .select("*")
+    .order("order_index", { ascending: true });
+
+  if (questionsError || !questions) {
+    throw new Error(questionsError?.message ?? "Failed to save quiz questions.");
+  }
+
+  return { quiz, questions };
+}
+
+/**
+ * Creates a live room in `lobby` status with a unique 6-digit PIN.
+ * Retries up to 5 times if Postgres returns a unique violation (23505).
+ */
+export async function createRoom(
+  quizId: string,
+  options?: { isDemo?: boolean }
+): Promise<Room> {
+  const supabase = getSupabaseClient();
+  const isDemo = Boolean(options?.isDemo);
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const pin = generateSixDigitPin();
+    const { data: room, error } = await supabase
+      .from("rooms")
+      .insert({
+        quiz_id: quizId,
+        pin,
+        status: "lobby",
+        current_question_index: 0,
+        is_demo: isDemo,
+      })
+      .select("*")
+      .single();
+
+    if (!error && room) {
+      return room;
+    }
+
+    if (error?.code !== "23505") {
+      throw new Error(error?.message ?? "Failed to launch live room.");
+    }
+  }
+
+  throw new Error("Could not allocate a unique 6-digit room PIN. Please try again.");
+}
+
+/**
+ * Finds the seeded demo quiz and launches a fresh demo room.
+ */
+export async function launchInstantDemoRoom(): Promise<Room> {
+  const supabase = getSupabaseClient();
+
+  const { data: demoQuiz, error } = await supabase
+    .from("quizzes")
+    .select("id")
+    .eq("is_demo", true)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!demoQuiz) {
+    throw new Error(
+      "No demo quiz found. Run supabase/seed.sql in your Supabase SQL Editor first."
+    );
+  }
+
+  return createRoom(demoQuiz.id, { isDemo: true });
+}
+
+/**
+ * Loads a room, its quiz metadata, ordered questions, and joined players by 6-digit PIN.
+ */
+export async function getRoomBundleByPin(pin: string): Promise<RoomBundle | null> {
+  const normalized = normalizePin(pin);
+  if (normalized.length !== 6) return null;
+
+  const supabase = getSupabaseClient();
+
+  const { data: room, error: roomError } = await supabase
+    .from("rooms")
+    .select("*")
+    .eq("pin", normalized)
+    .maybeSingle();
+
+  if (roomError) {
+    throw new Error(roomError.message);
+  }
+  if (!room) {
+    return null;
+  }
+
+  const [quizResult, questionsResult, playersResult] = await Promise.all([
+    supabase.from("quizzes").select("*").eq("id", room.quiz_id).single(),
+    supabase
+      .from("questions")
+      .select("*")
+      .eq("quiz_id", room.quiz_id)
+      .order("order_index", { ascending: true }),
+    supabase
+      .from("players")
+      .select("*")
+      .eq("room_id", room.id)
+      .order("joined_at", { ascending: true }),
+  ]);
+
+  if (quizResult.error || !quizResult.data) {
+    throw new Error(quizResult.error?.message ?? "Failed to load room quiz.");
+  }
+  if (questionsResult.error) {
+    throw new Error(questionsResult.error.message);
+  }
+  if (playersResult.error) {
+    throw new Error(playersResult.error.message);
+  }
+
+  return {
+    room,
+    quiz: quizResult.data,
+    questions: questionsResult.data,
+    players: playersResult.data,
+  };
+}
+
+/**
+ * Inserts a human player row for a live room.
+ */
+export async function joinRoomAsPlayer(
+  roomId: string,
+  nickname: string
+): Promise<Player> {
+  const trimmed = nickname.trim();
+  if (!trimmed) {
+    throw new Error("Enter a nickname to join.");
+  }
+
+  const supabase = getSupabaseClient();
+  const { data: player, error } = await supabase
+    .from("players")
+    .insert({
+      room_id: roomId,
+      nickname: trimmed.slice(0, 28),
+      is_bot: false,
+    })
+    .select("*")
+    .single();
+
+  if (error || !player) {
+    throw new Error(error?.message ?? "Could not join room.");
+  }
+
+  return player;
+}
