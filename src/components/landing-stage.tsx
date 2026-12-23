@@ -298,19 +298,13 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                       className="flex flex-col justify-between gap-4 py-5 sm:flex-row sm:items-center sm:gap-6"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                          <h3 className="text-xl font-bold leading-snug text-ink">
-                            {quiz.title}
-                          </h3>
-                          {quiz.is_demo ? (
-                            <span className="inline-flex items-center rounded-[6px] border-2 border-ink/20 bg-bg/50 px-2.5 py-0.5 text-sm font-bold text-ink">
-                              Sample
-                            </span>
-                          ) : null}
-                        </div>
+                        <h3 className="text-xl font-bold leading-snug text-ink">
+                          {quiz.title}
+                        </h3>
                         <p className="text-base text-ink/75 tabular-nums">
                           {quiz.questionCount}{" "}
                           {quiz.questionCount === 1 ? "question" : "questions"}
+                          {quiz.is_demo ? " · Sample" : ""}
                         </p>
                       </div>
 
