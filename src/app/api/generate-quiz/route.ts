@@ -45,9 +45,13 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { topic?: unknown; count?: unknown };
+  let body: { topic?: unknown; count?: unknown; freshSeed?: unknown };
   try {
-    body = (await request.json()) as { topic?: unknown; count?: unknown };
+    body = (await request.json()) as {
+      topic?: unknown;
+      count?: unknown;
+      freshSeed?: unknown;
+    };
   } catch {
     return NextResponse.json(
       { error: "Invalid request body." },
@@ -66,10 +70,19 @@ export async function POST(request: Request) {
   const requestedCount =
     typeof body.count === "number" ? Math.round(body.count) : 5;
   const count = ALLOWED_COUNTS.has(requestedCount) ? requestedCount : 5;
+  const freshSeed =
+    typeof body.freshSeed === "string" && body.freshSeed.trim()
+      ? body.freshSeed.trim().slice(0, 64)
+      : null;
 
   const prompt = [
     `Write a fun, accurate, general-audience trivia quiz about "${topic}".`,
     `Create exactly ${count} multiple-choice questions.`,
+    ...(freshSeed
+      ? [
+          `Pick fresh, varied, less-repetitive questions for this run (run id: ${freshSeed}).`,
+        ]
+      : []),
     "Rules:",
     "- Every question must be factually correct with exactly one unambiguous right answer.",
     "- Provide exactly 4 short, clear choices per question (under 90 characters each).",

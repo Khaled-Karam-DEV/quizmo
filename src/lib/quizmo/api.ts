@@ -9,6 +9,7 @@ import type {
   RoomStatus,
 } from "@/lib/supabase/types";
 import { normalizePin } from "./session";
+import { TOPIC_RUN_PREFIX } from "./topics";
 
 export interface QuizSummary {
   id: string;
@@ -73,10 +74,12 @@ export async function listQuizzesWithCounts(): Promise<QuizSummary[]> {
     countByQuiz.set(row.quiz_id, (countByQuiz.get(row.quiz_id) ?? 0) + 1);
   }
 
-  return quizzesResult.data.map((quiz) => ({
-    ...quiz,
-    questionCount: countByQuiz.get(quiz.id) ?? 0,
-  }));
+  return quizzesResult.data
+    .filter((quiz) => !quiz.description?.startsWith(TOPIC_RUN_PREFIX))
+    .map((quiz) => ({
+      ...quiz,
+      questionCount: countByQuiz.get(quiz.id) ?? 0,
+    }));
 }
 
 /**
