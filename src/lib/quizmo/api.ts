@@ -1,4 +1,5 @@
-import { getSupabaseClient } from "@/lib/supabase/client";
+import { ensureAnonymousSession, getSupabaseClient } from "@/lib/supabase/client";
+import type { RevealResultsPayload } from "@/lib/realtime/types";
 import type {
   Answer,
   ChoiceTuple,
@@ -6,6 +7,7 @@ import type {
   Question,
   Quiz,
   Room,
+  RoomQuestion,
   RoomStatus,
 } from "@/lib/supabase/types";
 import { getAvatarByJoinIndex, normalizeAvatarId } from "./avatars";
@@ -38,7 +40,7 @@ export interface CreateQuizInput {
 export interface RoomBundle {
   room: Room;
   quiz: Quiz;
-  questions: Question[];
+  questions: RoomQuestion[];
   players: Player[];
 }
 
@@ -50,46 +52,36 @@ export function generateSixDigitPin(): string {
 }
 
 /**
- * Lists all quizzes ordered with demo quizzes first, paired with question counts.
+ * Lists demo quizzes and the current anonymous user's own quizzes via RPC.
  */
 export async function listQuizzesWithCounts(): Promise<QuizSummary[]> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
 
-  const [quizzesResult, questionsResult] = await Promise.all([
-    supabase
-      .from("quizzes")
-      .select("id, title, description, is_demo, created_at")
-      .order("is_demo", { ascending: false })
-      .order("created_at", { ascending: false }),
-    supabase.from("questions").select("quiz_id"),
-  ]);
-
-  if (quizzesResult.error) {
-    throw new Error(quizzesResult.error.message);
-  }
-  if (questionsResult.error) {
-    throw new Error(questionsResult.error.message);
+  const { data, error } = await supabase.rpc("list_quizzes_with_counts");
+  if (error) {
+    throw new Error(error.message);
   }
 
-  const countByQuiz = new Map<string, number>();
-  for (const row of questionsResult.data) {
-    countByQuiz.set(row.quiz_id, (countByQuiz.get(row.quiz_id) ?? 0) + 1);
-  }
-
-  return quizzesResult.data
+  return (data ?? [])
     .filter((quiz) => !quiz.description?.startsWith(TOPIC_RUN_PREFIX))
     .map((quiz) => ({
-      ...quiz,
-      questionCount: countByQuiz.get(quiz.id) ?? 0,
+      id: quiz.id,
+      title: quiz.title,
+      description: quiz.description,
+      is_demo: quiz.is_demo,
+      created_at: quiz.created_at,
+      questionCount: Number(quiz.question_count ?? 0),
     }));
 }
 
 /**
- * Inserts a new quiz (`is_demo: false` per RLS policy) and its ordered questions.
+ * Inserts a new quiz (`is_demo: false`, `owner_id: auth.uid()`) and its ordered questions.
  */
 export async function createQuizWithQuestions(
   input: CreateQuizInput
 ): Promise<{ quiz: Quiz; questions: Question[] }> {
+  const userId = await ensureAnonymousSession();
   const supabase = getSupabaseClient();
 
   const trimmedTitle = input.title.trim();
@@ -101,6 +93,7 @@ export async function createQuizWithQuestions(
       title: trimmedTitle,
       description: trimmedDescription,
       is_demo: false,
+      owner_id: userId,
     })
     .select("*")
     .single();
@@ -133,11 +126,12 @@ export async function createQuizWithQuestions(
 }
 
 /**
- * Loads a single quiz and its ordered questions for editing in the builder.
+ * Loads a single quiz and its ordered questions for editing in the builder (owner-only via RLS).
  */
 export async function getQuizWithQuestions(
   quizId: string
 ): Promise<{ quiz: Quiz; questions: Question[] } | null> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const [quizResult, questionsResult] = await Promise.all([
     supabase.from("quizzes").select("*").eq("id", quizId).maybeSingle(),
@@ -165,12 +159,13 @@ export async function getQuizWithQuestions(
 }
 
 /**
- * Updates a custom quiz (`is_demo = false`) and replaces its ordered questions.
+ * Updates a custom quiz owned by the caller (`is_demo = false`) and replaces its ordered questions.
  */
 export async function updateQuizWithQuestions(
   quizId: string,
   input: CreateQuizInput
 ): Promise<{ quiz: Quiz; questions: Question[] }> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
 
   const { data: quiz, error: quizError } = await supabase
@@ -221,9 +216,10 @@ export async function updateQuizWithQuestions(
 }
 
 /**
- * Deletes a user-created quiz (`is_demo = false`). Sample quizzes are protected both here and by RLS.
+ * Deletes a user-created quiz owned by the caller (`is_demo = false`).
  */
 export async function deleteCustomQuiz(quizId: string): Promise<void> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const { error } = await supabase
     .from("quizzes")
@@ -237,13 +233,13 @@ export async function deleteCustomQuiz(quizId: string): Promise<void> {
 }
 
 /**
- * Creates a live room in `lobby` status with a unique 6-digit PIN.
- * Retries up to 5 times if Postgres returns a unique violation (23505).
+ * Creates a live room in `lobby` status owned by the caller (`host_id: auth.uid()`).
  */
 export async function createRoom(
   quizId: string,
   options?: { isDemo?: boolean; teamMode?: boolean }
 ): Promise<Room> {
+  const userId = await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const isDemo = Boolean(options?.isDemo);
   const teamMode = Boolean(options?.teamMode);
@@ -260,6 +256,7 @@ export async function createRoom(
         is_demo: isDemo,
         is_locked: false,
         team_mode: teamMode,
+        host_id: userId,
       })
       .select("*")
       .single();
@@ -282,6 +279,7 @@ const FLAGSHIP_DEMO_QUIZ_ID = "11111111-1111-4111-8111-111111111111";
  * Finds the flagship demo quiz ("Why hire Khaled?") and launches a fresh demo room.
  */
 export async function launchInstantDemoRoom(): Promise<Room> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
 
   const { data: flagshipQuiz, error: flagshipError } = await supabase
@@ -317,61 +315,39 @@ export async function launchInstantDemoRoom(): Promise<Room> {
 }
 
 /**
- * Loads a room, its quiz metadata, ordered questions, and joined players by 6-digit PIN.
+ * Loads a room bundle via RPC so `correct_index` stays hidden (`null`) until revealed.
  */
 export async function getRoomBundleByPin(pin: string): Promise<RoomBundle | null> {
   const normalized = normalizePin(pin);
   if (normalized.length !== 6) return null;
 
   const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc("get_room_bundle_by_pin", {
+    p_pin: normalized,
+  });
 
-  const { data: room, error: roomError } = await supabase
-    .from("rooms")
-    .select("*")
-    .eq("pin", normalized)
-    .maybeSingle();
-
-  if (roomError) {
-    throw new Error(roomError.message);
+  if (error) {
+    throw new Error(error.message);
   }
-  if (!room) {
+  if (!data || typeof data !== "object") {
     return null;
   }
 
-  const [quizResult, questionsResult, playersResult] = await Promise.all([
-    supabase.from("quizzes").select("*").eq("id", room.quiz_id).single(),
-    supabase
-      .from("questions")
-      .select("*")
-      .eq("quiz_id", room.quiz_id)
-      .order("order_index", { ascending: true }),
-    supabase
-      .from("players")
-      .select("*")
-      .eq("room_id", room.id)
-      .order("joined_at", { ascending: true }),
-  ]);
-
-  if (quizResult.error || !quizResult.data) {
-    throw new Error(quizResult.error?.message ?? "Failed to load room quiz.");
-  }
-  if (questionsResult.error) {
-    throw new Error(questionsResult.error.message);
-  }
-  if (playersResult.error) {
-    throw new Error(playersResult.error.message);
+  const bundle = data as unknown as RoomBundle;
+  if (!bundle.room || !bundle.quiz) {
+    return null;
   }
 
   return {
-    room,
-    quiz: quizResult.data,
-    questions: questionsResult.data,
-    players: playersResult.data,
+    room: bundle.room,
+    quiz: bundle.quiz,
+    questions: Array.isArray(bundle.questions) ? bundle.questions : [],
+    players: Array.isArray(bundle.players) ? bundle.players : [],
   };
 }
 
 /**
- * Inserts a human player row for a live room.
+ * Inserts a human player row owned by the caller (`user_id: auth.uid()`).
  */
 export async function joinRoomAsPlayer(
   roomId: string,
@@ -383,6 +359,7 @@ export async function joinRoomAsPlayer(
     throw new Error("Enter a nickname to join.");
   }
 
+  const userId = await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   let avatarId: string;
 
@@ -404,6 +381,7 @@ export async function joinRoomAsPlayer(
       room_id: roomId,
       nickname: trimmed.slice(0, 28),
       is_bot: false,
+      user_id: userId,
       avatar: avatarId,
       team: options?.team ?? null,
     })
@@ -426,12 +404,13 @@ export interface RoomStatePatch {
 }
 
 /**
- * Updates live room state columns (status, active question index, start timestamp).
+ * Updates live room state columns (host-only via RLS).
  */
 export async function updateRoomState(
   roomId: string,
   patch: RoomStatePatch
 ): Promise<Room> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const { data: room, error } = await supabase
     .from("rooms")
@@ -452,44 +431,95 @@ export interface SubmitAnswerInput {
   questionId: string;
   playerId: string;
   choiceIndex: number;
-  elapsedMs: number;
 }
 
 /**
- * Locks a player's answer for a question. Treats duplicate unique-constraint
- * submissions (Postgres code 23505) gracefully as already locked.
+ * Submits a player's answer through the `submit_answer` SECURITY DEFINER RPC.
+ * Ownership, active question, and elapsed_ms are all validated server-side.
  */
 export async function submitPlayerAnswer(
   input: SubmitAnswerInput
 ): Promise<{ inserted: boolean }> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
-  const { error } = await supabase.from("answers").insert({
-    room_id: input.roomId,
-    question_id: input.questionId,
-    player_id: input.playerId,
-    choice_index: input.choiceIndex,
-    elapsed_ms: Math.max(0, Math.round(input.elapsedMs)),
-    points_awarded: 0,
+  const { data, error } = await supabase.rpc("submit_answer", {
+    p_room_id: input.roomId,
+    p_question_id: input.questionId,
+    p_player_id: input.playerId,
+    p_choice_index: input.choiceIndex,
   });
 
-  if (!error) {
-    return { inserted: true };
+  if (error) {
+    throw new Error(error.message ?? "Failed to submit answer.");
   }
 
-  if (error.code === "23505") {
-    return { inserted: false };
-  }
+  const parsed = data as { inserted?: boolean } | null;
+  return { inserted: Boolean(parsed?.inserted) };
+}
 
-  throw new Error(error.message ?? "Failed to submit answer.");
+export interface SubmitBotAnswerInput {
+  roomId: string;
+  questionId: string;
+  botPlayerId: string;
+  accuracy: number;
 }
 
 /**
- * Fetches all locked answers for a room's question (used by host reveal tally).
+ * Submits a simulated bot answer server-side so `correct_index` never leaks to the host browser.
+ */
+export async function submitBotAnswer(
+  input: SubmitBotAnswerInput
+): Promise<{ inserted: boolean }> {
+  await ensureAnonymousSession();
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc("submit_bot_answer", {
+    p_room_id: input.roomId,
+    p_question_id: input.questionId,
+    p_bot_player_id: input.botPlayerId,
+    p_accuracy: input.accuracy,
+  });
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to submit bot answer.");
+  }
+
+  const parsed = data as { inserted?: boolean } | null;
+  return { inserted: Boolean(parsed?.inserted) };
+}
+
+/**
+ * Host-only atomic reveal and scoring RPC.
+ */
+export async function revealQuestionAndScore(
+  roomId: string,
+  questionId: string
+): Promise<{ payload: RevealResultsPayload; updatedPlayers: Player[] }> {
+  await ensureAnonymousSession();
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc("reveal_question_and_score", {
+    p_room_id: roomId,
+    p_question_id: questionId,
+  });
+
+  if (error || !data || typeof data !== "object") {
+    throw new Error(error?.message ?? "Failed to reveal and score question.");
+  }
+
+  const parsed = data as unknown as {
+    payload: RevealResultsPayload;
+    updatedPlayers: Player[];
+  };
+  return parsed;
+}
+
+/**
+ * Fetches all locked answers for a room's question (scoped by RLS).
  */
 export async function getQuestionAnswers(
   roomId: string,
   questionId: string
 ): Promise<Answer[]> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("answers")
@@ -512,6 +542,7 @@ export async function getPlayerAnswerForQuestion(
   questionId: string,
   playerId: string
 ): Promise<Answer | null> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("answers")
@@ -529,31 +560,10 @@ export async function getPlayerAnswerForQuestion(
 }
 
 /**
- * Persists a player's authoritative score and streak after a question reveal.
- */
-export async function updatePlayerScoreAndStreak(
-  playerId: string,
-  score: number,
-  streak: number
-): Promise<void> {
-  const supabase = getSupabaseClient();
-  const { error } = await supabase
-    .from("players")
-    .update({
-      score: Math.max(0, Math.round(score)),
-      streak: Math.max(0, Math.round(streak)),
-    })
-    .eq("id", playerId);
-
-  if (error) {
-    throw new Error(error.message ?? "Failed to update player score.");
-  }
-}
-
-/**
  * Fetches all locked answers for an entire room (used for podium highlights and player recaps).
  */
 export async function getRoomAnswers(roomId: string): Promise<Answer[]> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("answers")
@@ -568,12 +578,13 @@ export async function getRoomAnswers(roomId: string): Promise<Answer[]> {
 }
 
 /**
- * Updates a player's assigned team.
+ * Updates a player's assigned team (column-level grant permits only nickname/avatar/team).
  */
 export async function updatePlayerTeam(
   playerId: string,
   team: string | null
 ): Promise<void> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const { error } = await supabase
     .from("players")
@@ -586,7 +597,7 @@ export async function updatePlayerTeam(
 }
 
 /**
- * Inserts simulated bot players (`is_bot: true`) into a live room.
+ * Inserts simulated bot players (`is_bot: true`, `user_id: null`) — host-only via RLS.
  */
 export async function insertDemoBots(
   roomId: string,
@@ -594,6 +605,7 @@ export async function insertDemoBots(
   startIndex: number = 0
 ): Promise<Player[]> {
   if (profiles.length === 0) return [];
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const rows = profiles.map((profile, idx) => ({
     room_id: roomId,
@@ -601,6 +613,7 @@ export async function insertDemoBots(
     score: 0,
     streak: 0,
     is_bot: true,
+    user_id: null,
     avatar: profile.avatar
       ? normalizeAvatarId(profile.avatar, startIndex + idx)
       : getAvatarByJoinIndex(startIndex + idx).id,
@@ -620,9 +633,10 @@ export async function insertDemoBots(
 }
 
 /**
- * Removes a player row from a live room (used when a player leaves, disconnects, or is kicked).
+ * Removes a player row from a live room (self or host via RLS).
  */
 export async function removePlayer(playerId: string): Promise<void> {
+  await ensureAnonymousSession();
   const supabase = getSupabaseClient();
   const { error } = await supabase
     .from("players")

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { getSupabaseClient, isSupabaseConfigured } from "../supabase/client.ts";
+import { getSupabaseAdminClient } from "../supabase/admin.ts";
 
 export const DEFAULT_IP_LIMIT = 5;
 export const DEFAULT_IP_WINDOW_MS = 10 * 60 * 1000;
@@ -101,16 +101,16 @@ export async function checkAndRecordGenerationUsage(
   let dbIpCount = 0;
   let dbDailyCount = 0;
 
-  if (isSupabaseConfigured()) {
+  const adminSupabase = getSupabaseAdminClient();
+  if (adminSupabase) {
     try {
-      const supabase = getSupabaseClient();
       const [ipRes, dailyRes] = await Promise.all([
-        supabase
+        adminSupabase
           .from("ai_generation_logs")
           .select("id", { count: "exact", head: true })
           .eq("client_hash", clientHash)
           .gte("created_at", new Date(ipCutoffMs).toISOString()),
-        supabase
+        adminSupabase
           .from("ai_generation_logs")
           .select("id", { count: "exact", head: true })
           .gte("created_at", new Date(dailyCutoffMs).toISOString()),
@@ -142,10 +142,9 @@ export async function checkAndRecordGenerationUsage(
   memByClient.set(clientHash, clientEvents);
   memGlobal.push(now);
 
-  if (isSupabaseConfigured()) {
+  if (adminSupabase) {
     try {
-      const supabase = getSupabaseClient();
-      await supabase.from("ai_generation_logs").insert({
+      await adminSupabase.from("ai_generation_logs").insert({
         client_hash: clientHash,
         topic: topic.trim().slice(0, 120) || "general",
       });

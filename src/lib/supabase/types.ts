@@ -25,6 +25,7 @@ export interface Database {
           title: string;
           description: string | null;
           is_demo: boolean;
+          owner_id?: string | null;
           created_at: string;
         };
         Insert: {
@@ -32,6 +33,7 @@ export interface Database {
           title: string;
           description?: string | null;
           is_demo?: boolean;
+          owner_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -39,6 +41,7 @@ export interface Database {
           title?: string;
           description?: string | null;
           is_demo?: boolean;
+          owner_id?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -95,6 +98,7 @@ export interface Database {
           is_demo: boolean;
           is_locked: boolean;
           team_mode: boolean;
+          host_id?: string | null;
           created_at: string;
         };
         Insert: {
@@ -107,6 +111,7 @@ export interface Database {
           is_demo?: boolean;
           is_locked?: boolean;
           team_mode?: boolean;
+          host_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -119,6 +124,7 @@ export interface Database {
           is_demo?: boolean;
           is_locked?: boolean;
           team_mode?: boolean;
+          host_id?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -141,6 +147,7 @@ export interface Database {
           is_bot: boolean;
           avatar: string;
           team: string | null;
+          user_id?: string | null;
           joined_at: string;
         };
         Insert: {
@@ -152,6 +159,7 @@ export interface Database {
           is_bot?: boolean;
           avatar?: string;
           team?: string | null;
+          user_id?: string | null;
           joined_at?: string;
         };
         Update: {
@@ -163,6 +171,7 @@ export interface Database {
           is_bot?: boolean;
           avatar?: string;
           team?: string | null;
+          user_id?: string | null;
           joined_at?: string;
         };
         Relationships: [
@@ -253,7 +262,48 @@ export interface Database {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      list_quizzes_with_counts: {
+        Args: Record<PropertyKey, never>;
+        Returns: Array<{
+          id: string;
+          title: string;
+          description: string | null;
+          is_demo: boolean;
+          created_at: string;
+          question_count: number;
+        }>;
+      };
+      get_room_bundle_by_pin: {
+        Args: { p_pin: string };
+        Returns: Json;
+      };
+      submit_answer: {
+        Args: {
+          p_room_id: string;
+          p_question_id: string;
+          p_player_id: string;
+          p_choice_index: number;
+        };
+        Returns: Json;
+      };
+      submit_bot_answer: {
+        Args: {
+          p_room_id: string;
+          p_question_id: string;
+          p_bot_player_id: string;
+          p_accuracy: number;
+        };
+        Returns: Json;
+      };
+      reveal_question_and_score: {
+        Args: {
+          p_room_id: string;
+          p_question_id: string;
+        };
+        Returns: Json;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };
@@ -261,6 +311,9 @@ export interface Database {
 
 export type Quiz = Database["public"]["Tables"]["quizzes"]["Row"];
 export type Question = Database["public"]["Tables"]["questions"]["Row"];
+export type RoomQuestion = Omit<Question, "correct_index"> & {
+  correct_index: number | null;
+};
 export type Room = Database["public"]["Tables"]["rooms"]["Row"];
 export type Player = Database["public"]["Tables"]["players"]["Row"];
 export type Answer = Database["public"]["Tables"]["answers"]["Row"];

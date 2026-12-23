@@ -22,13 +22,12 @@ import { ResponseBars } from "@/components/stage/response-bars";
 import {
   createQuizWithQuestions,
   createRoom,
-  getQuestionAnswers,
   getRoomAnswers,
   getRoomBundleByPin,
   insertDemoBots,
   removePlayer,
-  submitPlayerAnswer,
-  updatePlayerScoreAndStreak,
+  revealQuestionAndScore,
+  submitBotAnswer,
   updatePlayerTeam,
   updateRoomState,
   type RoomBundle,
@@ -37,7 +36,6 @@ import {
   computeBotDelayMs,
   DEMO_BOT_PROFILES,
   getBotProfileByNickname,
-  pickBotChoice,
 } from "@/lib/quizmo/bots";
 import { formatPin } from "@/lib/quizmo/session";
 import {
@@ -61,13 +59,11 @@ import {
   parseTopicRunDescription,
 } from "@/lib/quizmo/topics";
 import {
-  calculateSpeedPoints,
   createRoomChannel,
   type RoomChannelHandle,
 } from "@/lib/realtime/room-channel";
 import type {
   LeaderboardEntry,
-  PlayerRevealOutcome,
   PresencePlayer,
   ReactionPayload,
   RevealResultsPayload,
@@ -495,8 +491,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const scheduleBotAnswers = useCallback(
     (
       roomId: string,
-      question: RoomBundle["questions"][number],
-      startedAt: string
+      question: RoomBundle["questions"][number]
     ) => {
       clearBotTimers();
       const bots = playersRef.current.filter((player) => player.is_bot);
@@ -506,22 +501,15 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       for (const bot of bots) {
         const profile = getBotProfileByNickname(bot.nickname);
         const delayMs = computeBotDelayMs(question.timer_sec, profile.speedFactor);
-        const choiceIndex = pickBotChoice(
-          question.correct_index,
-          profile.accuracy,
-          question.choices.length
-        );
 
         const timeoutId = window.setTimeout(() => {
           if (phaseRef.current !== "question" || pausedRef.current !== null) return;
-          const elapsedMs = Math.max(0, Date.now() - Date.parse(startedAt));
 
-          void submitPlayerAnswer({
+          void submitBotAnswer({
             roomId,
             questionId: question.id,
-            playerId: bot.id,
-            choiceIndex,
-            elapsedMs,
+            botPlayerId: bot.id,
+            accuracy: profile.accuracy,
           })
             .then(() => {
               if (phaseRef.current !== "question") return;
@@ -570,86 +558,29 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         lockedAt,
       });
 
-      await updateRoomState(currentBundle.room.id, { status: "reveal" });
-
-      const answers = await getQuestionAnswers(currentBundle.room.id, question.id);
-      const answerByPlayer = new Map(answers.map((answer) => [answer.player_id, answer]));
-
-      const counts = Array.from({ length: question.choices.length }, () => 0);
-      for (const answer of answers) {
-        if (answer.choice_index >= 0 && answer.choice_index < counts.length) {
-          counts[answer.choice_index] += 1;
-        }
-      }
-
-      const multiplier = question.points_multiplier === 2 ? 2 : 1;
-      const playerOutcomes: Record<string, PlayerRevealOutcome> = {};
-      const deltaById: Record<string, number> = {};
-      const currentPlayers = playersRef.current;
-
-      const updatedPlayers: Player[] = currentPlayers.map((player) => {
-        const answer = answerByPlayer.get(player.id);
-        if (!answer) {
-          const nextStreak = 0;
-          playerOutcomes[player.id] = {
-            choiceIndex: null,
-            isCorrect: false,
-            pointsAwarded: 0,
-            totalScore: player.score,
-            streak: nextStreak,
-          };
-          deltaById[player.id] = 0;
-          return { ...player, streak: nextStreak };
-        }
-
-        const isCorrect = answer.choice_index === question.correct_index;
-        const pointsAwarded = calculateSpeedPoints(
-          answer.elapsed_ms,
-          question.timer_sec,
-          isCorrect,
-          player.streak,
-          multiplier
-        );
-        const nextScore = player.score + pointsAwarded;
-        const nextStreak = isCorrect ? player.streak + 1 : 0;
-
-        playerOutcomes[player.id] = {
-          choiceIndex: answer.choice_index,
-          isCorrect,
-          pointsAwarded,
-          totalScore: nextScore,
-          streak: nextStreak,
-        };
-        deltaById[player.id] = pointsAwarded;
-
-        return {
-          ...player,
-          score: nextScore,
-          streak: nextStreak,
-        };
-      });
-
-      await Promise.all(
-        updatedPlayers.map((updated) => {
-          const prev = currentPlayers.find((item) => item.id === updated.id);
-          if (prev && prev.score === updated.score && prev.streak === updated.streak) {
-            return Promise.resolve();
-          }
-          return updatePlayerScoreAndStreak(updated.id, updated.score, updated.streak);
-        })
+      const { payload, updatedPlayers } = await revealQuestionAndScore(
+        currentBundle.room.id,
+        question.id
       );
 
-      const payload: RevealResultsPayload = {
-        questionId: question.id,
-        correctIndex: question.correct_index,
-        counts,
-        totalAnswers: answers.length,
-        pointsMultiplier: multiplier,
-        playerOutcomes,
-      };
+      const deltaById: Record<string, number> = {};
+      for (const updated of updatedPlayers) {
+        deltaById[updated.id] =
+          payload.playerOutcomes[updated.id]?.pointsAwarded ?? 0;
+      }
 
       const nextLeaderboard = buildSortedLeaderboard(updatedPlayers, deltaById);
 
+      // Update revealed correct_index locally for host summary & podium stats.
+      setBundle((prev) => {
+        if (!prev) return prev;
+        const nextQuestions = prev.questions.map((q) =>
+          q.id === question.id ? { ...q, correct_index: payload.correctIndex } : q
+        );
+        const updatedBundle = { ...prev, questions: nextQuestions };
+        bundleRef.current = updatedBundle;
+        return updatedBundle;
+      });
       setPlayers(updatedPlayers);
       playersRef.current = updatedPlayers;
       setRevealPayload(payload);
@@ -749,7 +680,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
           questionStartedAt: startedAt,
         });
 
-        scheduleBotAnswers(currentBundle.room.id, question, startedAt);
+        scheduleBotAnswers(currentBundle.room.id, question);
       } catch {
         setActionError("Could not start the question. Try again.");
       } finally {
@@ -810,10 +741,19 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       let highlights: PodiumHighlights | undefined;
       let playerRecaps: Record<string, PlayerRecap> | undefined;
       try {
-        const allAnswers = await getRoomAnswers(currentBundle.room.id);
+        const [refreshedBundle, allAnswers] = await Promise.all([
+          getRoomBundleByPin(currentBundle.room.pin),
+          getRoomAnswers(currentBundle.room.id),
+        ]);
+        const statsQuestions = refreshedBundle?.questions ?? currentBundle.questions;
+        const statsPlayers = refreshedBundle?.players ?? playersRef.current;
+        if (refreshedBundle) {
+          setBundle(refreshedBundle);
+          bundleRef.current = refreshedBundle;
+        }
         const computed = computePodiumStats(
-          currentBundle.questions,
-          playersRef.current,
+          statsQuestions,
+          statsPlayers,
           allAnswers
         );
         highlights = computed.highlights;

@@ -38,13 +38,17 @@ A real-time multiplayer live quiz app built for rooms and remote calls. A host p
 
 ## Architecture & Engineering Notes
 
+- **Anonymous Ownership & Strict RLS (No Login Wall)** — Clients automatically obtain a persistent Supabase anonymous session (`auth.uid()`) without a login wall:
+  - `quizzes` / `questions`: Only demo quizzes (`is_demo = true`) and a user's own quizzes (`owner_id = auth.uid()`) appear in **Your quizzes**; only the owner can edit or delete their custom quizzes or read `public.questions` directly.
+  - `rooms` / `players`: Only the room host (`rooms.host_id = auth.uid()`) can mutate room state or kick players. Column-level Postgres grants revoke client updates to `score` and `streak`, allowing players to update only `(nickname, avatar, team)` on their own row.
+  - `answers`: Direct writes are revoked from `anon`/`authenticated`; submissions go through the `submit_answer` and host-only `submit_bot_answer` `SECURITY DEFINER` RPCs.
+- **Hidden Answers & Server-Side Scoring** — `get_room_bundle_by_pin` strips `correct_index` (`null`) until each question is revealed. Elapsed time (`elapsed_ms`) is computed inside Postgres from `rooms.question_started_at`. Scoring runs atomically inside `reveal_question_and_score` (using `FOR UPDATE` row locking to prevent double scoring), and `question_start` broadcasts omit `correctIndex`.
 - **Server-Anchored Countdowns** — Questions store `question_started_at` in Postgres; host and players compute remaining time independently so devices stay aligned even after refreshes or network jitter.
-- **Server-Side AI + Rate Limiting** — `GEMINI_API_KEY` is read exclusively in [`src/app/api/generate-quiz/route.ts`](src/app/api/generate-quiz/route.ts) (never exposed to the client). Requests are protected by:
+- **Server-Side AI + Private Rate-Limit Logs** — `GEMINI_API_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are read exclusively on the server (never exposed to the client). `public.ai_generation_logs` revokes all `anon`/`authenticated` privileges so rate-limit logs cannot be read or forged publicly. Requests are protected by:
   - Per-IP sliding window limit (**5 per 10 minutes**)
   - Global daily cap (**40 per 24 hours**)
   - `maxOutputTokens: 1600` per request
   - SHA-256 hashed IPs (never raw IPs) logged in `public.ai_generation_logs`
-- **No-Spoiler Broadcasts** — `question_start` intentionally omits `correctIndex`; results and scores are revealed only when the host locks the round.
 - **Responsive Design System** — Built with the **Archivo** variable font (width axis for bold expanded headings/PINs, tabular numerals for timers/scores), warm editorial gradient, flat `6px`–`8px` bordered controls, and `375px` mobile-first layouts.
 
 ---
@@ -75,10 +79,17 @@ A real-time multiplayer live quiz app built for rooms and remote calls. A host p
    Fill in:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` *(server-only; required for private `ai_generation_logs` rate limiting)*
    - `GEMINI_API_KEY` *(server-only; optional overrides: `GEMINI_IP_LIMIT`, `GEMINI_DAILY_LIMIT`)*
 
 3. **Initialize Supabase**
-   Run [`supabase/schema.sql`](supabase/schema.sql) and then [`supabase/seed.sql`](supabase/seed.sql) in the Supabase SQL Editor.
+   - Enable **Authentication → Providers → Anonymous Sign-Ins → Allow anonymous sign-ins** in the Supabase Dashboard.
+   - For a fresh project, run [`supabase/schema.sql`](supabase/schema.sql) and then [`supabase/seed.sql`](supabase/seed.sql) in the Supabase SQL Editor.
+   - For an existing v1 database, use the zero-downtime migrations:
+     1. [`supabase/migrations/20261224_01_security_expand.sql`](supabase/migrations/20261224_01_security_expand.sql)
+     2. Deploy the updated app
+     3. [`supabase/migrations/20261224_02_security_contract.sql`](supabase/migrations/20261224_02_security_contract.sql)
+     *(Rollback available in `supabase/migrations/20261224_security_rollback.sql`.)*
 
 4. **Start the dev server**
    ```bash
@@ -91,10 +102,13 @@ A real-time multiplayer live quiz app built for rooms and remote calls. A host p
 ## Testing & Verification
 
 ```bash
-npm test          # 25 unit tests (avatars, initials, scoring, teams, rate limits, bots, topics)
+npm test          # Unit tests (avatars, initials, scoring, teams, rate limits, bots, topics, security invariants)
 npx tsc --noEmit  # TypeScript check
 npm run lint      # ESLint
 npm run build     # Production build
+
+# Live RLS attack simulation (requires Anonymous Sign-Ins + Stage 2 migrations applied)
+node --env-file=.env.local scripts/test-rls-security.mjs
 ```
 
 ---

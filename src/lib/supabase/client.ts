@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 
 let cachedClient: SupabaseClient<Database> | null = null;
+let pendingAnonSignIn: Promise<string> | null = null;
 
 function readSupabaseEnv(): { url: string | undefined; anonKey: string | undefined } {
   return {
@@ -20,7 +21,7 @@ export function isSupabaseConfigured(): boolean {
 }
 
 /**
- * Returns a cached typed Supabase client singleton.
+ * Returns a cached typed Supabase client singleton with persisted anonymous auth.
  * Never throws at module import time so builds succeed without `.env.local`.
  */
 export function getSupabaseClient(): SupabaseClient<Database> {
@@ -38,8 +39,8 @@ export function getSupabaseClient(): SupabaseClient<Database> {
 
   cachedClient = createClient<Database>(url, anonKey, {
     auth: {
-      persistSession: false,
-      autoRefreshToken: false,
+      persistSession: true,
+      autoRefreshToken: true,
       detectSessionInUrl: false,
     },
     realtime: {
@@ -50,4 +51,45 @@ export function getSupabaseClient(): SupabaseClient<Database> {
   });
 
   return cachedClient;
+}
+
+/**
+ * Ensures the browser has a persistent Supabase anonymous session and returns `auth.uid()`.
+ * Coalesces concurrent calls into a single in-flight signInAnonymously() request.
+ */
+export async function ensureAnonymousSession(): Promise<string> {
+  const supabase = getSupabaseClient();
+
+  const { data: existingData, error: sessionError } = await supabase.auth.getSession();
+  if (!sessionError && existingData.session?.user?.id) {
+    return existingData.session.user.id;
+  }
+
+  if (pendingAnonSignIn) {
+    return pendingAnonSignIn;
+  }
+
+  pendingAnonSignIn = supabase.auth
+    .signInAnonymously()
+    .then(({ data, error }) => {
+      if (error || !data.user?.id) {
+        throw new Error(
+          error?.message ??
+            "Anonymous sign-in failed. Enable Anonymous Sign-Ins in Supabase Dashboard -> Authentication -> Providers."
+        );
+      }
+      return data.user.id;
+    })
+    .finally(() => {
+      pendingAnonSignIn = null;
+    });
+
+  return pendingAnonSignIn;
+}
+
+/**
+ * Resets cached client/session promises (intended for unit tests only).
+ */
+export function resetAnonymousSessionCacheForTests(): void {
+  pendingAnonSignIn = null;
 }

@@ -1,4 +1,4 @@
-import type { Answer, Player, Question } from "@/lib/supabase/types";
+import type { Answer, Player, RoomQuestion } from "@/lib/supabase/types";
 
 export interface FastestFingerHighlight {
   nickname: string;
@@ -27,11 +27,11 @@ export interface PlayerRecap {
 }
 
 export function computePodiumStats(
-  questions: Question[],
+  questions: RoomQuestion[],
   players: Player[],
   answers: Answer[]
 ): { highlights: PodiumHighlights; playerRecaps: Record<string, PlayerRecap> } {
-  const questionById = new Map<string, Question>();
+  const questionById = new Map<string, RoomQuestion>();
   const orderedQuestions = [...questions].sort(
     (a, b) => a.order_index - b.order_index
   );
@@ -50,7 +50,7 @@ export function computePodiumStats(
 
   for (const answer of answers) {
     const question = questionById.get(answer.question_id);
-    if (!question) continue;
+    if (!question || question.correct_index === null) continue;
 
     answerByPlayerQuestion.set(`${answer.player_id}:${answer.question_id}`, answer);
 
@@ -104,6 +104,10 @@ export function computePodiumStats(
     let bestStreak = 0;
 
     for (const question of orderedQuestions) {
+      if (question.correct_index === null) {
+        currentStreak = 0;
+        continue;
+      }
       const answer = answerByPlayerQuestion.get(`${player.id}:${question.id}`);
       if (!answer) {
         currentStreak = 0;

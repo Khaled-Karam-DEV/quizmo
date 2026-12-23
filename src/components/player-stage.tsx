@@ -33,7 +33,6 @@ import {
   type TeamStanding,
 } from "@/lib/quizmo/teams";
 import {
-  calculateSpeedPoints,
   createRoomChannel,
   type RoomChannelHandle,
 } from "@/lib/realtime/room-channel";
@@ -190,19 +189,13 @@ export function PlayerStage({ pin }: PlayerStageProps) {
           const myAnswer = answers.find(
             (answer) => answer.player_id === existing.playerId
           );
+          const revealedCorrectIndex = currentQ.correct_index ?? -1;
           const isCorrect =
             myAnswer !== undefined &&
+            currentQ.correct_index !== null &&
             myAnswer.choice_index === currentQ.correct_index;
           const multiplier = currentQ.points_multiplier === 2 ? 2 : 1;
-          const pts = myAnswer
-            ? calculateSpeedPoints(
-                myAnswer.elapsed_ms,
-                currentQ.timer_sec,
-                isCorrect,
-                Math.max(0, myPlayer.streak - (isCorrect ? 1 : 0)),
-                multiplier
-              )
-            : 0;
+          const pts = myAnswer ? myAnswer.points_awarded : 0;
 
           setActiveQuestion({
             questionId: currentQ.id,
@@ -219,7 +212,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
           setIsLocked(true);
           setRevealPayload({
             questionId: currentQ.id,
-            correctIndex: currentQ.correct_index,
+            correctIndex: revealedCorrectIndex,
             counts,
             totalAnswers: answers.length,
             pointsMultiplier: multiplier,
@@ -481,18 +474,12 @@ export function PlayerStage({ pin }: PlayerStageProps) {
     setSubmittingChoice(true);
     setSubmitError(null);
 
-    const elapsedMs = Math.max(
-      0,
-      activeQuestion.timerSec * 1000 - countdown.remainingMs
-    );
-
     try {
       await submitPlayerAnswer({
         roomId: bundle.room.id,
         questionId: activeQuestion.questionId,
         playerId: session.playerId,
         choiceIndex,
-        elapsedMs,
       });
 
       await channelRef.current?.broadcast("answer_submitted", {
