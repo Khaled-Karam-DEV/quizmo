@@ -773,7 +773,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                 <div className="flex flex-wrap items-end justify-between gap-4">
                   <div className="space-y-1">
                     <p className="font-mono text-xs text-ink-muted tabular-nums">
-                      <span className="font-archivo-black">
+                      <span className="font-archivo-black text-base">
                         {totalQuestions}{" "}
                         {totalQuestions === 1 ? "question" : "questions"}
                       </span>{" "}

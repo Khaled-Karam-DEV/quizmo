@@ -454,7 +454,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                       {bundle.quiz.title}
                     </p>
                     <p className="mt-1 font-mono text-xs text-ink-muted tabular-nums">
-                      <span className="font-archivo-black">
+                      <span className="font-archivo-black text-base">
                         {bundle.questions.length}{" "}
                         {bundle.questions.length === 1 ? "question" : "questions"}
                       </span>{" "}
