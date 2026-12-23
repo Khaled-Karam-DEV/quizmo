@@ -18,6 +18,8 @@ interface DraftQuestion {
 
 const CHOICE_LABELS = ["A", "B", "C", "D"] as const;
 const TIMER_PRESETS = [10, 15, 20, 30, 45, 60] as const;
+const QUESTION_COUNTS = [3, 5, 8] as const;
+const QUICK_TOPICS = ["World food", "Space", "Cinema", "History"] as const;
 
 function createEmptyQuestion(): DraftQuestion {
   return {
@@ -49,6 +51,12 @@ export function QuizBuilder() {
     null
   );
   const [launchingSaved, setLaunchingSaved] = useState(false);
+
+  const [topic, setTopic] = useState("");
+  const [generateCount, setGenerateCount] = useState<number>(5);
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [generateNotice, setGenerateNotice] = useState<string | null>(null);
 
   const safeActiveIndex = Math.min(activeIndex, Math.max(0, questions.length - 1));
   const activeQuestion = questions[safeActiveIndex];
@@ -165,7 +173,71 @@ export function QuizBuilder() {
     }
   }
 
-  const busy = savingMode !== null || launchingSaved;
+  async function handleGenerateFromTopic() {
+    const trimmed = topic.trim();
+    if (trimmed.length < 2) {
+      setGenerateError("Type a topic first.");
+      setGenerateNotice(null);
+      return;
+    }
+
+    setGenerateError(null);
+    setGenerateNotice(null);
+    setError(null);
+    setGenerating(true);
+
+    try {
+      const response = await fetch("/api/generate-quiz", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: trimmed, count: generateCount }),
+      });
+
+      const data = (await response.json()) as {
+        title?: string;
+        description?: string;
+        questions?: Array<{
+          prompt: string;
+          choices: ChoiceTuple;
+          correctIndex: number;
+          timerSec: number;
+        }>;
+        error?: string;
+      };
+
+      if (!response.ok || !data.questions?.length) {
+        setGenerateError(
+          data.error ?? "Could not draft a quiz right now. Try again."
+        );
+        return;
+      }
+
+      setTitle(data.title ?? trimmed);
+      setDescription(data.description ?? "");
+      setQuestions(
+        data.questions.map((question) => ({
+          id: crypto.randomUUID(),
+          prompt: question.prompt,
+          choices: question.choices,
+          correctIndex: question.correctIndex,
+          timerSec: question.timerSec,
+        }))
+      );
+      setActiveIndex(0);
+      setSavedQuiz(null);
+      setGenerateNotice(
+        `Drafted ${data.questions.length} ${
+          data.questions.length === 1 ? "question" : "questions"
+        }. Review them below, then save or host.`
+      );
+    } catch {
+      setGenerateError("Could not draft a quiz right now. Try again.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  const busy = savingMode !== null || launchingSaved || generating;
 
   return (
     <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
@@ -207,6 +279,118 @@ export function QuizBuilder() {
             </button>
           </div>
         </div>
+
+        {/* Generate from a topic (Gemini) */}
+        <section className="space-y-4 bg-surface p-6 sm:p-8">
+          <div className="space-y-1">
+            <h2 className="font-expanded text-2xl leading-tight text-ink">
+              Generate from a topic
+            </h2>
+            <p className="text-base text-ink/75">
+              Type any topic to draft questions, then edit them below before hosting.
+            </p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-[1fr_auto_auto] md:items-end">
+            <div className="space-y-2">
+              <label
+                htmlFor="ai-topic"
+                className="block text-base font-bold text-ink"
+              >
+                Topic
+              </label>
+              <input
+                id="ai-topic"
+                type="text"
+                maxLength={120}
+                value={topic}
+                onChange={(event) => {
+                  setTopic(event.target.value);
+                  if (generateError) setGenerateError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void handleGenerateFromTopic();
+                  }
+                }}
+                className="min-h-12 w-full rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-medium text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+              />
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-base font-bold text-ink">
+                Questions
+              </legend>
+              <div className="flex gap-2">
+                {QUESTION_COUNTS.map((countOption) => {
+                  const selected = generateCount === countOption;
+                  return (
+                    <button
+                      key={countOption}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setGenerateCount(countOption)}
+                      className={`min-h-12 min-w-[52px] cursor-pointer rounded-[6px] border-2 px-3 text-base font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                        selected
+                          ? "border-blue bg-blue text-surface"
+                          : "border-ink/25 bg-surface text-ink hover:border-ink"
+                      }`}
+                    >
+                      {countOption}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleGenerateFromTopic()}
+              className="min-h-12 cursor-pointer rounded-[6px] bg-ink px-5 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {generating ? "Generating..." : "Generate quiz"}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {QUICK_TOPICS.map((quickTopic) => (
+              <button
+                key={quickTopic}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setTopic(quickTopic);
+                  if (generateError) setGenerateError(null);
+                }}
+                className="min-h-10 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {quickTopic}
+              </button>
+            ))}
+          </div>
+
+          {generateError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 border-l-4 border-ink bg-bg/45 px-4 py-3 text-base font-medium text-ink"
+            >
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+              <span>{generateError}</span>
+            </div>
+          ) : null}
+
+          {generateNotice ? (
+            <div
+              role="status"
+              className="flex items-center gap-2.5 border-l-4 border-blue bg-bg/35 px-4 py-3 text-base font-medium text-ink"
+            >
+              <Check className="h-5 w-5 shrink-0 text-blue" strokeWidth={2.5} />
+              <span>{generateNotice}</span>
+            </div>
+          ) : null}
+        </section>
 
         {/* Quiz Title & Description */}
         <section className="grid gap-5 bg-surface p-6 sm:grid-cols-[1.3fr_1fr] sm:p-8">

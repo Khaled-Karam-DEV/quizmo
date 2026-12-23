@@ -163,13 +163,28 @@ export async function createRoom(
   throw new Error("Could not allocate a unique 6-digit room PIN. Please try again.");
 }
 
+const FLAGSHIP_DEMO_QUIZ_ID = "11111111-1111-4111-8111-111111111111";
+
 /**
- * Finds the seeded demo quiz and launches a fresh demo room.
+ * Finds the flagship demo quiz ("Why hire Khaled?") and launches a fresh demo room.
  */
 export async function launchInstantDemoRoom(): Promise<Room> {
   const supabase = getSupabaseClient();
 
-  const { data: demoQuiz, error } = await supabase
+  const { data: flagshipQuiz, error: flagshipError } = await supabase
+    .from("quizzes")
+    .select("id")
+    .eq("id", FLAGSHIP_DEMO_QUIZ_ID)
+    .maybeSingle();
+
+  if (flagshipError) {
+    throw new Error(flagshipError.message);
+  }
+  if (flagshipQuiz) {
+    return createRoom(flagshipQuiz.id, { isDemo: true });
+  }
+
+  const { data: fallbackQuiz, error } = await supabase
     .from("quizzes")
     .select("id")
     .eq("is_demo", true)
@@ -179,13 +194,13 @@ export async function launchInstantDemoRoom(): Promise<Room> {
   if (error) {
     throw new Error(error.message);
   }
-  if (!demoQuiz) {
+  if (!fallbackQuiz) {
     throw new Error(
       "No demo quiz found. Run supabase/seed.sql in your Supabase SQL Editor first."
     );
   }
 
-  return createRoom(demoQuiz.id, { isDemo: true });
+  return createRoom(fallbackQuiz.id, { isDemo: true });
 }
 
 /**
