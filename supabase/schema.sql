@@ -147,6 +147,11 @@ create policy "players_update_public"
   using (true)
   with check (true);
 
+drop policy if exists "players_delete_public" on public.players;
+create policy "players_delete_public"
+  on public.players for delete to anon, authenticated
+  using (true);
+
 -- Answers policies
 drop policy if exists "answers_select_public" on public.answers;
 create policy "answers_select_public"
@@ -157,6 +162,9 @@ drop policy if exists "answers_insert_public" on public.answers;
 create policy "answers_insert_public"
   on public.answers for insert to anon, authenticated
   with check (true);
+
+-- Ensure DELETE events include room_id for room-filtered Realtime listeners
+alter table public.players replica identity full;
 
 -- Realtime publication (idempotent)
 do $$

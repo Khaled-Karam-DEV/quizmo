@@ -446,3 +446,18 @@ export async function insertDemoBots(
 
   return data ?? [];
 }
+
+/**
+ * Removes a player row from a live room (used when a player leaves, disconnects, or is kicked).
+ */
+export async function removePlayer(playerId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase
+    .from("players")
+    .delete()
+    .eq("id", playerId);
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to remove player.");
+  }
+}

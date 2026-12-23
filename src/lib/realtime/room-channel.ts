@@ -18,6 +18,7 @@ const ROOM_BROADCAST_EVENTS: RoomBroadcastEvent[] = [
   "reveal_results",
   "leaderboard",
   "podium",
+  "player_removed",
 ];
 
 export type RoomBroadcastHandlers = {

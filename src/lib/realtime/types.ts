@@ -68,6 +68,11 @@ export interface PodiumPayload {
   allEntries: LeaderboardEntry[];
 }
 
+export interface PlayerRemovedPayload {
+  playerId: string;
+  reason: "left" | "kicked";
+}
+
 export interface RoomBroadcastEventMap {
   question_start: QuestionStartPayload;
   answer_submitted: AnswerSubmittedPayload;
@@ -75,6 +80,7 @@ export interface RoomBroadcastEventMap {
   reveal_results: RevealResultsPayload;
   leaderboard: LeaderboardPayload;
   podium: PodiumPayload;
+  player_removed: PlayerRemovedPayload;
 }
 
 export type RoomBroadcastEvent = keyof RoomBroadcastEventMap;

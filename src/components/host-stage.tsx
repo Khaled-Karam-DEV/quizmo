@@ -22,6 +22,7 @@ import {
   getQuestionAnswers,
   getRoomBundleByPin,
   insertDemoBots,
+  removePlayer,
   submitPlayerAnswer,
   updatePlayerScoreAndStreak,
   updateRoomState,
@@ -113,6 +114,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   );
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [kickingPlayerId, setKickingPlayerId] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<"pin" | "link" | null>(null);
 
   const channelRef = useRef<RoomChannelHandle | null>(null);
@@ -123,6 +125,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const revealingRef = useRef<string | null>(null);
   const botsSpawnedRef = useRef(false);
   const botTimeoutsRef = useRef<number[]>([]);
+  const seenOnlineHumanIdsRef = useRef<Set<string>>(new Set());
+  const disconnectTimersRef = useRef<Map<string, number>>(new Map());
   const lockAndRevealRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
@@ -148,9 +152,46 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     botTimeoutsRef.current = [];
   }, []);
 
+  const clearDisconnectTimer = useCallback((playerId: string) => {
+    const timerId = disconnectTimersRef.current.get(playerId);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      disconnectTimersRef.current.delete(playerId);
+    }
+  }, []);
+
+  const removePlayerFromState = useCallback(
+    (playerId: string) => {
+      clearDisconnectTimer(playerId);
+      seenOnlineHumanIdsRef.current.delete(playerId);
+      setPlayers((prev) => {
+        const next = prev.filter((player) => player.id !== playerId);
+        playersRef.current = next;
+        return next;
+      });
+      setAnsweredIds((prev) => {
+        if (!prev.has(playerId)) return prev;
+        const next = new Set(prev);
+        next.delete(playerId);
+        return next;
+      });
+      setLeaderboardEntries((prev) => {
+        const filtered = prev.filter((entry) => entry.playerId !== playerId);
+        if (filtered.length === prev.length) return prev;
+        return filtered.map((entry, index) => ({ ...entry, rank: index + 1 }));
+      });
+    },
+    [clearDisconnectTimer]
+  );
+
   useEffect(() => {
+    const disconnectTimers = disconnectTimersRef.current;
     return () => {
       clearBotTimers();
+      for (const timerId of disconnectTimers.values()) {
+        window.clearTimeout(timerId);
+      }
+      disconnectTimers.clear();
     };
   }, [clearBotTimers]);
 
@@ -257,9 +298,42 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
             });
           }
         },
+        player_removed: (payload) => {
+          if (payload?.playerId) {
+            removePlayerFromState(payload.playerId);
+          }
+        },
       },
       onPresenceSync: (online) => {
         setPresencePlayers(online);
+        const currentOnlineIds = new Set(online.map((player) => player.playerId));
+
+        for (const id of currentOnlineIds) {
+          seenOnlineHumanIdsRef.current.add(id);
+          clearDisconnectTimer(id);
+        }
+
+        for (const seenId of seenOnlineHumanIdsRef.current) {
+          if (currentOnlineIds.has(seenId)) continue;
+          if (disconnectTimersRef.current.has(seenId)) continue;
+
+          const timerId = window.setTimeout(() => {
+            disconnectTimersRef.current.delete(seenId);
+            const target = playersRef.current.find((p) => p.id === seenId);
+            if (!target || target.is_bot) return;
+
+            removePlayerFromState(seenId);
+            void removePlayer(seenId).catch(() => {
+              // Ignore delete failures if row was already removed.
+            });
+            void channelRef.current?.broadcast("player_removed", {
+              playerId: seenId,
+              reason: "left",
+            });
+          }, 3500);
+
+          disconnectTimersRef.current.set(seenId, timerId);
+        }
       },
     });
 
@@ -282,8 +356,25 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
             if (prev.some((player) => player.id === inserted.id)) {
               return prev;
             }
-            return [...prev, inserted];
+            const next = [...prev, inserted];
+            playersRef.current = next;
+            return next;
           });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "players",
+          filter: `room_id=eq.${roomId}`,
+        },
+        (payload) => {
+          const removedId = (payload.old as { id?: string } | null)?.id;
+          if (removedId) {
+            removePlayerFromState(removedId);
+          }
         }
       )
       .subscribe();
@@ -293,7 +384,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       void roomChannel.unsubscribe();
       void supabase.removeChannel(playersChannel);
     };
-  }, [bundle]);
+  }, [bundle, clearDisconnectTimer, removePlayerFromState]);
 
   const scheduleBotAnswers = useCallback(
     (roomId: string, question: RoomBundle["questions"][number], startedAt: string) => {
@@ -617,6 +708,26 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     }
   }
 
+  async function handleKickPlayer(playerId: string) {
+    if (!bundle || kickingPlayerId) return;
+    setKickingPlayerId(playerId);
+    setActionError(null);
+    clearDisconnectTimer(playerId);
+
+    try {
+      await removePlayer(playerId);
+      removePlayerFromState(playerId);
+      await channelRef.current?.broadcast("player_removed", {
+        playerId,
+        reason: "kicked",
+      });
+    } catch {
+      setActionError("Could not remove that player right now. Try again.");
+    } finally {
+      setKickingPlayerId(null);
+    }
+  }
+
   async function handlePlayAgain() {
     if (!bundle || busyAction) return;
     setBusyAction("replay");
@@ -799,24 +910,37 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       .
                     </p>
                   ) : (
-                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {players.map((player) => {
                         const isReady = player.is_bot || onlineIds.has(player.id);
+                        const isKicking = kickingPlayerId === player.id;
                         return (
                           <li
                             key={player.id}
-                            className="flex items-baseline justify-between gap-2 border-b-2 border-ink/15 py-3"
+                            className="flex items-center justify-between gap-3 border-b-2 border-ink/15 py-3"
                           >
-                            <span className="truncate text-lg font-bold text-ink">
-                              {player.nickname}
-                            </span>
-                            <span className="shrink-0 text-base text-ink/65">
-                              {player.is_bot
-                                ? "Bot"
-                                : isReady
-                                  ? "Ready"
-                                  : "Joined"}
-                            </span>
+                            <div className="min-w-0 flex-1">
+                              <span className="block truncate text-lg font-bold text-ink">
+                                {player.nickname}
+                              </span>
+                              <span className="text-sm text-ink/65">
+                                {player.is_bot
+                                  ? "Bot"
+                                  : isReady
+                                    ? "Ready"
+                                    : "Joined"}
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={kickingPlayerId !== null}
+                              onClick={() => void handleKickPlayer(player.id)}
+                              aria-label={`Kick ${player.nickname}`}
+                              className="min-h-9 shrink-0 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-sm font-bold text-ink transition-colors hover:border-ink hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {isKicking ? "Removing..." : "Kick"}
+                            </button>
                           </li>
                         );
                       })}

@@ -13,6 +13,7 @@ import {
   getPlayerAnswerForQuestion,
   getQuestionAnswers,
   getRoomBundleByPin,
+  removePlayer,
   submitPlayerAnswer,
   type RoomBundle,
 } from "@/lib/quizmo/api";
@@ -83,9 +84,12 @@ export function PlayerStage({ pin }: PlayerStageProps) {
   const [channelStatus, setChannelStatus] = useState<string>("CONNECTING");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [kicked, setKicked] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const channelRef = useRef<RoomChannelHandle | null>(null);
   const activeQuestionIdRef = useRef<string | null>(null);
+  const leavingRef = useRef(false);
 
   useEffect(() => {
     activeQuestionIdRef.current = activeQuestion?.questionId ?? null;
@@ -111,6 +115,15 @@ export function PlayerStage({ pin }: PlayerStageProps) {
         if (!active) return;
         if (!result) {
           setError("That game is no longer open.");
+          return;
+        }
+
+        const stillInRoom = result.players.some(
+          (player) => player.id === existing.playerId
+        );
+        if (!stillInRoom) {
+          clearPlayerSession(pin);
+          router.replace(`/join?pin=${pin}`);
           return;
         }
 
@@ -266,6 +279,33 @@ export function PlayerStage({ pin }: PlayerStageProps) {
           setLeaderboardEntries(payload.allEntries);
           setPhase("podium");
         },
+        player_removed: (payload) => {
+          if (!payload?.playerId) return;
+          if (payload.playerId === session.playerId) {
+            if (leavingRef.current) return;
+            clearPlayerSession(pin);
+            void roomChannel.unsubscribe();
+            if (payload.reason === "kicked") {
+              setKicked(true);
+            } else {
+              router.push("/");
+            }
+            return;
+          }
+          setPlayers((prev) =>
+            prev.filter((player) => player.id !== payload.playerId)
+          );
+          setLeaderboardEntries((prev) => {
+            const filtered = prev.filter(
+              (entry) => entry.playerId !== payload.playerId
+            );
+            if (filtered.length === prev.length) return prev;
+            return filtered.map((entry, index) => ({
+              ...entry,
+              rank: index + 1,
+            }));
+          });
+        },
       },
       onStatusChange: (status) => {
         setChannelStatus(status);
@@ -303,6 +343,38 @@ export function PlayerStage({ pin }: PlayerStageProps) {
           });
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "players",
+          filter: `room_id=eq.${roomId}`,
+        },
+        (payload) => {
+          const removedId = (payload.old as { id?: string } | null)?.id;
+          if (!removedId) return;
+          if (removedId === session.playerId) {
+            if (leavingRef.current) return;
+            clearPlayerSession(pin);
+            setKicked(true);
+            return;
+          }
+          setPlayers((prev) =>
+            prev.filter((player) => player.id !== removedId)
+          );
+          setLeaderboardEntries((prev) => {
+            const filtered = prev.filter(
+              (entry) => entry.playerId !== removedId
+            );
+            if (filtered.length === prev.length) return prev;
+            return filtered.map((entry, index) => ({
+              ...entry,
+              rank: index + 1,
+            }));
+          });
+        }
+      )
       .subscribe();
 
     return () => {
@@ -310,7 +382,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
       void roomChannel.unsubscribe();
       void supabase.removeChannel(playersChannel);
     };
-  }, [bundle, session]);
+  }, [bundle, pin, router, session]);
 
   async function handleSelectChoice(choiceIndex: number) {
     if (!bundle || !session || !activeQuestion) return;
@@ -348,7 +420,27 @@ export function PlayerStage({ pin }: PlayerStageProps) {
     }
   }
 
-  function handleLeave() {
+  async function handleLeave() {
+    if (leaving) return;
+    leavingRef.current = true;
+    setLeaving(true);
+
+    if (session) {
+      try {
+        await removePlayer(session.playerId);
+      } catch {
+        // Still clear local session and leave even if delete fails offline.
+      }
+      try {
+        await channelRef.current?.broadcast("player_removed", {
+          playerId: session.playerId,
+          reason: "left",
+        });
+      } catch {
+        // Ignore broadcast error during exit.
+      }
+    }
+
     clearPlayerSession(pin);
     router.push("/");
   }
@@ -382,7 +474,22 @@ export function PlayerStage({ pin }: PlayerStageProps) {
       />
 
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-6 px-5 pt-2 pb-10">
-        {loading ? (
+        {kicked ? (
+          <section className="my-auto bg-surface p-6 text-center sm:p-8">
+            <h1 className="font-expanded text-2xl text-ink">
+              You were removed
+            </h1>
+            <p className="mt-2 text-base text-ink/80">
+              The host removed you from this game.
+            </p>
+            <Link
+              href="/"
+              className="mt-6 inline-flex min-h-12 items-center justify-center rounded-[6px] bg-ink px-6 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+            >
+              Back to home
+            </Link>
+          </section>
+        ) : loading ? (
           <div className="flex flex-1 items-center justify-center">
             <p className="font-expanded text-xl text-ink">Joining game...</p>
           </div>
@@ -459,10 +566,11 @@ export function PlayerStage({ pin }: PlayerStageProps) {
 
                 <button
                   type="button"
-                  onClick={handleLeave}
-                  className="mt-auto min-h-12 w-full cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                  disabled={leaving}
+                  onClick={() => void handleLeave()}
+                  className="mt-auto min-h-12 w-full cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Leave game
+                  {leaving ? "Leaving..." : "Leave game"}
                 </button>
               </>
             ) : null}
