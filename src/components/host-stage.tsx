@@ -11,23 +11,8 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  Check,
-  Clock,
-  Copy,
-  Eye,
-  Home,
-  Link2,
-  Loader2,
-  Play,
-  Radio,
-  RotateCcw,
-  Trophy,
-  Users,
-} from "lucide-react";
+import { AlertCircle } from "lucide-react";
+import { CountdownRing } from "@/components/countdown-ring";
 import { StageHeader } from "@/components/stage-header";
 import { LeaderboardView } from "@/components/stage/leaderboard-view";
 import { PodiumView } from "@/components/stage/podium-view";
@@ -88,13 +73,6 @@ function mapRoomStatusToPhase(status: RoomStatus): HostPhase {
   return status;
 }
 
-function formatTimecode(seconds: number): string {
-  const clamped = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
 function buildSortedLeaderboard(
   players: Player[],
   deltaById: Record<string, number> = {}
@@ -132,7 +110,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const [channelStatus, setChannelStatus] = useState<string>("CONNECTING");
   const [loading, setLoading] = useState(isValidPin);
   const [error, setError] = useState<string | null>(
-    isValidPin ? null : "Invalid room PIN. Expected 6 digits."
+    isValidPin ? null : "That PIN must be 6 digits."
   );
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -195,7 +173,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       .then(async (result) => {
         if (!active) return;
         if (!result) {
-          setError("Room not found. Check the 6-digit PIN or launch a new room.");
+          setError("No game with that PIN. Start a new game from the home page.");
           return;
         }
 
@@ -241,9 +219,9 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
         setError(null);
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Failed to load room.");
+        setError("Could not load this game right now. Refresh and try again.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -254,7 +232,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     };
   }, [isDemoMode, isValidPin, pin]);
 
-  // Realtime Broadcast + Presence + player INSERT subscription
+  // Broadcast + Presence + player INSERT subscription
   useEffect(() => {
     if (!bundle) return;
     const supabase = getSupabaseClient();
@@ -473,11 +451,9 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       phaseRef.current = "reveal";
 
       await channelRef.current?.broadcast("reveal_results", payload);
-    } catch (err) {
+    } catch {
       revealingRef.current = null;
-      setActionError(
-        err instanceof Error ? err.message : "Could not reveal question results."
-      );
+      setActionError("Could not show the answer right now. Try again.");
     } finally {
       setBusyAction(null);
     }
@@ -554,10 +530,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         });
 
         scheduleBotAnswers(currentBundle.room.id, question, startedAt);
-      } catch (err) {
-        setActionError(
-          err instanceof Error ? err.message : "Could not start the question."
-        );
+      } catch {
+        setActionError("Could not start the question. Try again.");
       } finally {
         setBusyAction(null);
       }
@@ -588,10 +562,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         questionIndex: questionIndexRef.current,
         totalQuestions: currentBundle.questions.length,
       });
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not open leaderboard."
-      );
+    } catch {
+      setActionError("Could not show the scores right now. Try again.");
     } finally {
       setBusyAction(null);
     }
@@ -619,10 +591,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         topThree: entries.slice(0, 3),
         allEntries: entries,
       });
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not open final podium."
-      );
+    } catch {
+      setActionError("Could not open the final results. Try again.");
     } finally {
       setBusyAction(null);
     }
@@ -644,10 +614,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         playersRef.current = next;
         return next;
       });
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not add demo bots."
-      );
+    } catch {
+      setActionError("Could not add bot players right now. Try again.");
     } finally {
       setBusyAction(null);
     }
@@ -662,10 +630,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       const demoFlag = Boolean(bundle.room.is_demo || isDemoMode);
       const nextRoom = await createRoom(bundle.quiz.id, { isDemo: demoFlag });
       router.push(`/host/${nextRoom.pin}${demoFlag ? "?demo=1" : ""}`);
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not launch a new room."
-      );
+    } catch {
+      setActionError("Could not start a new game. Try again.");
       setBusyAction(null);
     }
   }
@@ -704,386 +670,267 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const joinUrl = bundle && origin ? `${origin}/join?pin=${bundle.room.pin}` : "";
   const shortJoinPath = bundle ? `/join?pin=${bundle.room.pin}` : "";
   const isSubscribed = channelStatus === "SUBSCRIBED";
-  const showDemoBadge = Boolean(bundle?.room.is_demo || isDemoMode);
   const isLastQuestion = currentQuestionIndex >= totalQuestions - 1;
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
       <StageHeader
         maxWidthClass="max-w-6xl"
         rightSlot={
           <>
-            {bundle ? (
-              <span className="hidden rounded-full border border-hairline bg-surface px-3 py-1 font-mono text-xs font-medium text-ink-primary tabular-nums sm:inline-flex">
+            {bundle && phase !== "lobby" ? (
+              <span className="hidden text-base font-bold text-ink tabular-nums sm:inline">
                 PIN {formatPin(bundle.room.pin)}
               </span>
             ) : null}
-            {showDemoBadge ? (
-              <span className="rounded-full bg-lime-soft px-2.5 py-1 font-mono text-xs font-medium text-lime">
-                Demo mode
-              </span>
-            ) : null}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1.5 font-mono text-xs text-ink-secondary tabular-nums">
-              <Radio
-                className={`h-3.5 w-3.5 ${isSubscribed ? "text-lime" : "text-ink-muted"}`}
-                strokeWidth={1.75}
-              />
-              <span>{isSubscribed ? "Live" : "Syncing"}</span>
+            <span
+              className={`text-base font-bold ${
+                isSubscribed ? "text-red" : "text-ink/70"
+              }`}
+            >
+              {isSubscribed ? "Live" : "Connecting"}
             </span>
           </>
         }
       />
 
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 pt-2 pb-12 sm:px-8 sm:pt-4">
         {loading ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-ink-secondary">
-            <Loader2 className="h-6 w-6 animate-spin text-lime" strokeWidth={2} />
-            <span className="text-sm">Opening host stage…</span>
+          <div className="flex flex-1 flex-col items-center justify-center py-20">
+            <p className="font-expanded text-xl text-ink">Opening game...</p>
           </div>
         ) : error || !bundle ? (
-          <div className="mx-auto my-12 w-full max-w-md rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 text-center">
-            <h1 className="font-display text-xl font-semibold text-ink-primary">
-              Stage unavailable
-            </h1>
-            <p className="mt-2 text-sm text-ink-secondary">
-              {error ?? "This room could not be found."}
+          <section className="mx-auto my-12 w-full max-w-lg bg-surface p-8 text-center">
+            <h1 className="font-expanded text-2xl text-ink">Game not found</h1>
+            <p className="mt-3 text-base text-ink/80">
+              {error ?? "We could not find that game."}
             </p>
             <Link
               href="/"
-              className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime"
+              className="mt-6 inline-flex min-h-12 items-center justify-center rounded-[6px] bg-ink px-6 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
             >
-              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
-              <span>Back to home</span>
+              Back to home
             </Link>
-          </div>
+          </section>
         ) : (
           <>
             {actionError ? (
               <div
                 role="alert"
-                className="rounded-[var(--radius-md)] border border-error bg-error-soft px-4 py-3 text-sm text-error"
+                className="flex items-start gap-2.5 border-l-4 border-ink bg-surface px-4 py-3 text-base font-medium text-ink"
               >
-                {actionError}
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+                <span>{actionError}</span>
               </div>
             ) : null}
 
-            {/* PHASE 1: LOBBY */}
+            {/* LOBBY */}
             {phase === "lobby" ? (
               <>
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                  <div className="space-y-1">
-                    <p className="font-mono text-xs text-ink-muted tabular-nums">
-                      <span className="font-archivo-black text-base">
-                        {totalQuestions}{" "}
-                        {totalQuestions === 1 ? "question" : "questions"}
-                      </span>{" "}
-                      · Host lobby
-                    </p>
-                    <h1 className="font-display text-[clamp(1.5rem,3vw,2.25rem)] font-semibold tracking-tight text-ink-primary">
-                      {bundle.quiz.title}
-                    </h1>
-                  </div>
-
-                  <Link
-                    href="/"
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-sm)] border border-hairline bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>Exit lobby</span>
-                  </Link>
-                </div>
-
-                <section className="grid gap-6 rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 sm:p-8 lg:grid-cols-[1.4fr_auto] lg:items-center">
+                <section className="grid gap-8 pt-2 lg:grid-cols-[1.3fr_auto] lg:items-center">
                   <div className="space-y-5">
                     <div className="space-y-2">
-                      <span className="text-xs font-medium text-ink-secondary">
-                        Join with room PIN
-                      </span>
-                      <div className="font-mono text-[clamp(2.75rem,7vw,4.5rem)] leading-none font-semibold tracking-[0.14em] text-ink-primary tabular-nums">
-                        {formatPin(bundle.room.pin)}
-                      </div>
+                      <h1 className="font-expanded text-3xl leading-tight text-ink sm:text-4xl">
+                        {bundle.quiz.title}
+                      </h1>
+                      <p className="text-lg font-medium text-ink tabular-nums">
+                        {totalQuestions}{" "}
+                        {totalQuestions === 1 ? "question" : "questions"} · Join with this PIN
+                      </p>
+                    </div>
+
+                    <div className="font-expanded text-[clamp(3.25rem,10vw,6.25rem)] leading-none tracking-[0.06em] text-ink tabular-nums">
+                      {formatPin(bundle.room.pin)}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         onClick={() => handleCopy("pin")}
-                        className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
+                        className="min-h-12 cursor-pointer rounded-[6px] bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                       >
-                        {copiedField === "pin" ? (
-                          <Check className="h-4 w-4 text-lime" strokeWidth={2.25} />
-                        ) : (
-                          <Copy
-                            className="h-4 w-4 text-ink-secondary"
-                            strokeWidth={1.75}
-                          />
-                        )}
-                        <span>{copiedField === "pin" ? "PIN copied" : "Copy PIN"}</span>
+                        {copiedField === "pin" ? "PIN copied" : "Copy PIN"}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleCopy("link")}
-                        className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
+                        className="min-h-12 cursor-pointer rounded-[6px] border-2 border-ink bg-bg px-5 text-base font-bold text-ink transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                       >
-                        {copiedField === "link" ? (
-                          <Check className="h-4 w-4 text-lime" strokeWidth={2.25} />
-                        ) : (
-                          <Link2
-                            className="h-4 w-4 text-ink-secondary"
-                            strokeWidth={1.75}
-                          />
-                        )}
-                        <span>
-                          {copiedField === "link" ? "Link copied" : "Copy join link"}
-                        </span>
+                        {copiedField === "link" ? "Link copied" : "Copy join link"}
                       </button>
                     </div>
-
-                    <p className="font-mono text-xs text-ink-muted break-all">
-                      {joinUrl || shortJoinPath}
-                    </p>
                   </div>
 
-                  <div className="flex flex-col items-center gap-3 lg:items-end">
-                    <div className="rounded-[var(--radius-md)] bg-white p-3">
+                  <div className="flex flex-col items-start gap-3 lg:items-end">
+                    <div className="bg-surface p-4">
                       {joinUrl ? (
                         <QRCodeSVG
                           value={joinUrl}
-                          size={168}
+                          size={180}
                           level="M"
                           bgColor="#FFFFFF"
-                          fgColor="#0E0F11"
+                          fgColor="#1B1B1F"
                         />
                       ) : (
-                        <div className="h-[168px] w-[168px] animate-pulse bg-neutral-200" />
+                        <div className="h-[180px] w-[180px] bg-bg/30" />
                       )}
                     </div>
-                    <span className="font-mono text-xs text-ink-muted tabular-nums">
-                      {shortJoinPath}
+                    <span className="text-base font-medium text-ink break-all">
+                      {joinUrl || shortJoinPath}
                     </span>
                   </div>
                 </section>
 
-                <section className="flex-1 space-y-4 rounded-[var(--radius-lg)] border border-hairline bg-surface p-5 sm:p-6">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
-                    <div className="flex items-center gap-2.5">
-                      <Users className="h-4 w-4 text-lime" strokeWidth={1.75} />
-                      <h2 className="font-display text-lg font-semibold text-ink-primary">
-                        Player roster
-                      </h2>
+                {/* Players block */}
+                <section className="space-y-6 bg-surface p-6 sm:p-8">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-ink/15 pb-4">
+                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                      <h2 className="font-expanded text-2xl text-ink">Players</h2>
+                      <span className="text-base font-medium text-ink/75 tabular-nums">
+                        {players.length} joined · {onlineCount} ready
+                      </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                      {botCount === 0 ? (
-                        <button
-                          type="button"
-                          onClick={handleAddBots}
-                          disabled={busyAction !== null}
-                          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-border-strong bg-elevated px-3 text-xs font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {busyAction === "bots" ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Bot className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          )}
-                          <span>Add 4 demo bots</span>
-                        </button>
-                      ) : null}
-
-                      <div className="flex items-center gap-2.5 font-mono text-xs tabular-nums">
-                        <span className="text-ink-primary">
-                          {players.length} joined
-                        </span>
-                        <span className="text-ink-muted">·</span>
-                        <span className="text-lime">{onlineCount} ready</span>
-                      </div>
-                    </div>
+                    {botCount === 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleAddBots}
+                        disabled={busyAction !== null}
+                        className="cursor-pointer text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {busyAction === "bots" ? "Adding..." : "Add 4 bot players"}
+                      </button>
+                    ) : null}
                   </div>
 
                   {players.length === 0 ? (
-                    <div className="rounded-[var(--radius-md)] border border-dashed border-border-strong bg-inset px-5 py-10 text-center">
-                      <p className="text-sm text-ink-secondary">
-                        Waiting for players to scan the QR code or enter PIN{" "}
-                        <span className="font-mono font-semibold text-ink-primary tabular-nums">
-                          {formatPin(bundle.room.pin)}
-                        </span>
-                        . Or add 4 demo bots to run solo right away.
-                      </p>
-                    </div>
+                    <p className="py-6 text-lg text-ink/80">
+                      Waiting for players to enter PIN{" "}
+                      <strong className="font-expanded tabular-nums">
+                        {formatPin(bundle.room.pin)}
+                      </strong>
+                      .
+                    </p>
                   ) : (
-                    <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       {players.map((player) => {
                         const isReady = player.is_bot || onlineIds.has(player.id);
                         return (
                           <li
                             key={player.id}
-                            className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-hairline bg-inset px-4 py-3"
+                            className="flex items-baseline justify-between gap-2 border-b-2 border-ink/15 py-3"
                           >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <span
-                                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                                  isReady ? "bg-lime" : "bg-ink-muted"
-                                }`}
-                                aria-hidden="true"
-                              />
-                              <span className="truncate text-sm font-medium text-ink-primary">
-                                {player.nickname}
-                              </span>
-                            </div>
-                            {player.is_bot ? (
-                              <span className="shrink-0 rounded-full border border-border-strong px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
-                                Bot
-                              </span>
-                            ) : null}
+                            <span className="truncate text-lg font-bold text-ink">
+                              {player.nickname}
+                            </span>
+                            <span className="shrink-0 text-base text-ink/65">
+                              {player.is_bot
+                                ? "Bot"
+                                : isReady
+                                  ? "Ready"
+                                  : "Joined"}
+                            </span>
                           </li>
                         );
                       })}
                     </ul>
                   )}
-                </section>
 
-                <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-hairline bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-                  <p className="text-sm text-ink-secondary">
-                    {showDemoBadge ? (
-                      <span>
-                        Demo bots are queued to answer live. Press{" "}
-                        <span className="font-medium text-ink-primary">Start quiz</span>{" "}
-                        to begin round 1.
-                      </span>
-                    ) : (
-                      <span>
-                        Share <span className="font-mono text-ink-primary">{shortJoinPath}</span>{" "}
-                        with attendees, then start when ready.
-                      </span>
-                    )}
-                  </p>
+                  <div className="flex flex-col justify-between gap-4 border-t-2 border-ink/15 pt-6 sm:flex-row sm:items-center">
+                    <Link
+                      href="/"
+                      className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                    >
+                      Leave lobby
+                    </Link>
 
-                  <button
-                    type="button"
-                    onClick={() => void startQuestion(0)}
-                    disabled={busyAction !== null || totalQuestions === 0}
-                    className="inline-flex min-h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {busyAction === "start" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                    ) : (
-                      <Play className="h-4 w-4" strokeWidth={2} />
-                    )}
-                    <span>Start quiz</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void startQuestion(0)}
+                      disabled={busyAction !== null || totalQuestions === 0}
+                      className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {busyAction === "start" ? "Starting..." : "Start game"}
+                    </button>
+                  </div>
                 </section>
               </>
             ) : null}
 
-            {/* PHASE 2: ACTIVE QUESTION (PROJECTOR VIEW) */}
+            {/* QUESTION (BIG SCREEN) */}
             {phase === "question" && activeQuestion ? (
               <div className="flex flex-1 flex-col gap-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
-                    <span className="rounded-full border border-hairline bg-surface px-3 py-1 font-medium text-ink-primary">
-                      Q{currentQuestionIndex + 1} / {totalQuestions}
-                    </span>
-                    <span className="text-ink-secondary">
-                      {answeredIds.size} / {players.length} answered
-                    </span>
+                  <div className="space-y-1">
+                    <p className="font-expanded text-xl text-ink tabular-nums">
+                      Question {currentQuestionIndex + 1} of {totalQuestions}
+                    </p>
+                    <p className="text-base font-medium text-ink tabular-nums">
+                      {answeredIds.size} of {players.length} answered
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-hairline bg-surface px-3.5 py-2 font-mono text-lg font-semibold tabular-nums">
-                    <Clock
-                      className={`h-4 w-4 ${
-                        countdown.remainingSec <= 5 ? "text-error" : "text-lime"
-                      }`}
-                      strokeWidth={2}
-                    />
-                    <span
-                      className={
-                        countdown.remainingSec <= 5
-                          ? "text-error"
-                          : "text-ink-primary"
-                      }
-                    >
-                      {formatTimecode(countdown.remainingSec)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Server-anchored countdown bar */}
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
-                  <div
-                    className={`h-full w-full origin-left rounded-full transition-transform duration-100 ease-linear ${
-                      countdown.remainingSec <= 5 ? "bg-error" : "bg-lime"
-                    }`}
-                    style={{ transform: `scaleX(${countdown.progress})` }}
-                    aria-hidden="true"
+                  <CountdownRing
+                    progress={countdown.progress}
+                    size={84}
+                    strokeWidth={7}
+                    label={String(Math.max(0, Math.ceil(countdown.remainingSec)))}
                   />
                 </div>
 
-                <section className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 sm:p-10">
-                  <h1 className="font-display text-[clamp(1.65rem,3.6vw,2.75rem)] leading-tight font-semibold tracking-tight text-ink-primary">
+                <section className="bg-surface p-6 sm:p-10">
+                  <h1 className="font-expanded text-[clamp(1.75rem,4vw,3.15rem)] leading-[1.12] tracking-[-0.015em] text-ink">
                     {activeQuestion.prompt}
                   </h1>
                 </section>
 
-                <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+                <ul className="grid gap-4 sm:grid-cols-2">
                   {activeQuestion.choices.map((choice, index) => (
                     <li
                       key={index}
-                      className="flex min-h-[76px] items-start gap-4 rounded-[var(--radius-md)] border border-hairline bg-surface p-5"
+                      className="flex min-h-[84px] items-center gap-4 bg-surface p-5"
                     >
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border-strong bg-inset font-mono text-sm font-semibold text-ink-primary">
+                      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] bg-bg text-lg font-bold text-ink">
                         {CHOICE_LABELS[index]}
                       </span>
-                      <span className="pt-0.5 text-base font-medium leading-snug text-ink-primary sm:text-lg">
+                      <span className="text-lg font-bold leading-snug text-ink sm:text-2xl">
                         {choice}
                       </span>
                     </li>
                   ))}
                 </ul>
 
-                <div className="mt-auto flex flex-col gap-3 rounded-[var(--radius-lg)] border border-hairline bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-                  <div className="font-mono text-xs text-ink-secondary tabular-nums">
-                    Responses locked:{" "}
-                    <span className="font-semibold text-lime">
-                      {answeredIds.size}
-                    </span>{" "}
-                    of {players.length}
-                  </div>
-
+                <div className="mt-auto flex justify-end pt-2">
                   <button
                     type="button"
                     onClick={() => void lockAndRevealQuestion()}
                     disabled={busyAction !== null}
-                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+                    className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {busyAction === "reveal" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                    ) : (
-                      <Eye className="h-4 w-4" strokeWidth={2} />
-                    )}
-                    <span>Lock &amp; reveal</span>
+                    {busyAction === "reveal" ? "Showing..." : "Show answer"}
                   </button>
                 </div>
               </div>
             ) : null}
 
-            {/* PHASE 3: REVEAL */}
+            {/* REVEAL */}
             {phase === "reveal" && activeQuestion && revealPayload ? (
               <div className="flex flex-1 flex-col gap-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="rounded-full bg-lime-soft px-3 py-1 font-mono text-xs font-medium text-lime tabular-nums">
-                    Q{currentQuestionIndex + 1} / {totalQuestions} · Results
-                  </span>
-                  <span className="font-mono text-xs text-ink-secondary tabular-nums">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <h1 className="font-expanded text-2xl text-ink tabular-nums sm:text-3xl">
+                    Question {currentQuestionIndex + 1} results
+                  </h1>
+                  <span className="text-base font-medium text-ink tabular-nums">
                     {revealPayload.totalAnswers}{" "}
-                    {revealPayload.totalAnswers === 1 ? "response" : "responses"} locked
+                    {revealPayload.totalAnswers === 1 ? "answer" : "answers"}
                   </span>
                 </div>
 
-                <section className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 sm:p-8">
-                  <h1 className="font-display text-[clamp(1.5rem,3vw,2.25rem)] leading-tight font-semibold tracking-tight text-ink-primary">
+                <section className="bg-surface p-6 sm:p-8">
+                  <p className="font-expanded text-2xl leading-snug text-ink sm:text-3xl">
                     {activeQuestion.prompt}
-                  </h1>
+                  </p>
                 </section>
 
                 <ResponseBars
@@ -1093,94 +940,65 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                   correctIndex={revealPayload.correctIndex}
                 />
 
-                <div className="mt-auto flex flex-col gap-3 rounded-[var(--radius-lg)] border border-hairline bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-                  <p className="text-sm text-ink-secondary">
-                    Correct answer highlighted in Signal Lime. Scores updated for all
-                    players.
-                  </p>
-
+                <div className="mt-auto flex justify-end pt-2">
                   <button
                     type="button"
                     onClick={() => void showLeaderboard()}
                     disabled={busyAction !== null}
-                    className="inline-flex min-h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+                    className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {busyAction === "leaderboard" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                    ) : (
-                      <Trophy className="h-4 w-4" strokeWidth={2} />
-                    )}
-                    <span>
-                      {isLastQuestion ? "View standings" : "Show leaderboard"}
-                    </span>
+                    {busyAction === "leaderboard" ? "Loading..." : "Show scores"}
                   </button>
                 </div>
               </div>
             ) : null}
 
-            {/* PHASE 4: LEADERBOARD */}
+            {/* LEADERBOARD */}
             {phase === "leaderboard" ? (
               <div className="flex flex-1 flex-col gap-6">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <p className="font-mono text-xs text-lime tabular-nums">
-                      After question {currentQuestionIndex + 1} of {totalQuestions}
-                    </p>
-                    <h1 className="mt-1 font-display text-[clamp(1.65rem,3vw,2.25rem)] font-semibold tracking-tight text-ink-primary">
-                      Leaderboard
-                    </h1>
-                  </div>
-                </div>
+                <h1 className="font-expanded text-3xl text-ink tabular-nums sm:text-4xl">
+                  Scores after question {currentQuestionIndex + 1} of {totalQuestions}
+                </h1>
 
                 <LeaderboardView
                   entries={leaderboardEntries}
-                  subtitle={`${players.length} ${players.length === 1 ? "player" : "players"} ranked`}
+                  subtitle={`${players.length} ${players.length === 1 ? "player" : "players"}`}
                 />
 
-                <div className="mt-auto flex justify-end rounded-[var(--radius-lg)] border border-hairline bg-surface p-4 sm:p-5">
+                <div className="mt-auto flex justify-end pt-2">
                   {isLastQuestion ? (
                     <button
                       type="button"
                       onClick={() => void showPodium()}
                       disabled={busyAction !== null}
-                      className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+                      className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {busyAction === "podium" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                      ) : (
-                        <Trophy className="h-4 w-4" strokeWidth={2} />
-                      )}
-                      <span>Final podium</span>
+                      {busyAction === "podium" ? "Loading..." : "Final results"}
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void startQuestion(currentQuestionIndex + 1)}
                       disabled={busyAction !== null}
-                      className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+                      className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {busyAction === "start" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                      ) : (
-                        <ArrowRight className="h-4 w-4" strokeWidth={2} />
-                      )}
-                      <span>Next question</span>
+                      {busyAction === "start" ? "Starting..." : "Next question"}
                     </button>
                   )}
                 </div>
               </div>
             ) : null}
 
-            {/* PHASE 5: FINAL PODIUM */}
+            {/* FINAL RESULTS */}
             {phase === "podium" ? (
-              <div className="flex flex-1 flex-col gap-6">
-                <div className="text-center">
-                  <p className="font-mono text-xs text-lime">
-                    Session complete
-                  </p>
-                  <h1 className="mt-1 font-display text-[clamp(1.75rem,3.5vw,2.5rem)] font-semibold tracking-tight text-ink-primary">
-                    {bundle.quiz.title}
+              <div className="flex flex-1 flex-col gap-8">
+                <div className="space-y-2">
+                  <h1 className="font-expanded text-3xl text-ink sm:text-5xl">
+                    Final results
                   </h1>
+                  <p className="text-lg font-medium text-ink">
+                    {bundle.quiz.title}
+                  </p>
                 </div>
 
                 <PodiumView
@@ -1188,27 +1006,21 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                   allEntries={leaderboardEntries}
                 />
 
-                <div className="mt-auto flex flex-col gap-3 rounded-[var(--radius-lg)] border border-hairline bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-2">
                   <Link
                     href="/"
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-5 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                    className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                   >
-                    <Home className="h-4 w-4" strokeWidth={1.75} />
-                    <span>Back to home</span>
+                    Back to home
                   </Link>
 
                   <button
                     type="button"
                     onClick={() => void handlePlayAgain()}
                     disabled={busyAction !== null}
-                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+                    className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {busyAction === "replay" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                    ) : (
-                      <RotateCcw className="h-4 w-4" strokeWidth={2} />
-                    )}
-                    <span>New room</span>
+                    {busyAction === "replay" ? "Starting..." : "Play again"}
                   </button>
                 </div>
               </div>

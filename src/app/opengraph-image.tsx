@@ -1,18 +1,11 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Quizmo — Live Stage Quiz";
+export const alt = "Quizmo — Live Quiz Game";
 export const size = {
   width: 1200,
   height: 630,
 };
 export const contentType = "image/png";
-
-const bars = [
-  { letter: "A", pct: 12, correct: false },
-  { letter: "B", pct: 68, correct: true },
-  { letter: "C", pct: 14, correct: false },
-  { letter: "D", pct: 6, correct: false },
-];
 
 export default function OpenGraphImage() {
   return new ImageResponse(
@@ -20,266 +13,192 @@ export default function OpenGraphImage() {
       <div
         style={{
           display: "flex",
-          flexDirection: "column",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
           width: "100%",
           height: "100%",
-          backgroundColor: "#0E0F11",
-          color: "#F4F4F5",
+          backgroundColor: "#FFD23F",
+          color: "#1B1B1F",
           fontFamily: "sans-serif",
+          padding: "72px 80px",
+          gap: 64,
         }}
       >
-        {/* Top Signal Lime cue bar */}
+        {/* Left: Wordmark & headline */}
         <div
           style={{
             display: "flex",
-            width: "100%",
-            height: 6,
-            backgroundColor: "#C8F550",
-          }}
-        />
-
-        {/* Main stage layout */}
-        <div
-          style={{
-            display: "flex",
+            flexDirection: "column",
             flex: 1,
-            flexDirection: "row",
-            alignItems: "center",
             justifyContent: "space-between",
-            padding: "64px 72px",
-            gap: 56,
+            height: "100%",
+            maxWidth: 580,
           }}
         >
-          {/* Left column */}
+          {/* Logo lockup */}
           <div
             style={{
               display: "flex",
-              flexDirection: "column",
-              flex: 1,
-              justifyContent: "space-between",
-              height: "100%",
-              maxWidth: 600,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
             }}
           >
-            {/* Brand mark */}
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 14,
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  width: 14,
-                  height: 14,
-                  borderRadius: 999,
-                  backgroundColor: "#C8F550",
-                }}
+            <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="23" stroke="#1B1B1F" strokeWidth="8" />
+              <circle
+                cx="32"
+                cy="32"
+                r="23"
+                stroke="#D6331C"
+                strokeWidth="8"
+                strokeDasharray="49 145"
+                transform="rotate(-90 32 32)"
               />
-              <span
-                style={{
-                  fontSize: 30,
-                  fontWeight: 600,
-                  letterSpacing: "-0.02em",
-                  color: "#F4F4F5",
-                }}
-              >
-                Quizmo
-              </span>
-            </div>
-
-            {/* Headline & subtitle */}
-            <div
+              <line x1="38" y1="38" x2="56" y2="56" stroke="#1B1B1F" strokeWidth="8" />
+            </svg>
+            <span
               style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 20,
+                fontSize: 52,
+                fontWeight: 800,
+                letterSpacing: "-0.03em",
+                color: "#1B1B1F",
               }}
             >
-              <h1
-                style={{
-                  margin: 0,
-                  fontSize: 58,
-                  lineHeight: 1.08,
-                  fontWeight: 600,
-                  letterSpacing: "-0.03em",
-                  color: "#F4F4F5",
-                }}
-              >
-                Live rounds for the room, built to read in a palm
-              </h1>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: 24,
-                  lineHeight: 1.4,
-                  color: "#A1A6B3",
-                }}
-              >
-                Real-time trivia · 6-digit PIN · Mobile-first stage
-              </p>
-            </div>
-
-            {/* Stack readout */}
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                fontSize: 18,
-                fontFamily: "monospace",
-                color: "#6F7583",
-              }}
-            >
-              <span>Next.js · Supabase Realtime · Tailwind</span>
-            </div>
+              uizmo
+            </span>
           </div>
 
-          {/* Right column: Studio preview card */}
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              width: 400,
-              backgroundColor: "#17191D",
-              border: "1px solid #262930",
-              borderRadius: 16,
-              padding: 32,
-              gap: 28,
+              gap: 20,
             }}
           >
-            {/* Room PIN readout */}
-            <div
+            <h1
               style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-                borderBottom: "1px solid #262930",
-                paddingBottom: 24,
+                margin: 0,
+                fontSize: 64,
+                lineHeight: 1.04,
+                fontWeight: 800,
+                letterSpacing: "-0.025em",
+                color: "#1B1B1F",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: 16,
-                    color: "#A1A6B3",
-                  }}
-                >
-                  Room PIN
-                </span>
-                <span
-                  style={{
-                    fontSize: 14,
-                    fontFamily: "monospace",
-                    color: "#C8F550",
-                    backgroundColor: "#1E2514",
-                    padding: "4px 12px",
-                    borderRadius: 999,
-                  }}
-                >
-                  Live
-                </span>
-              </div>
-              <span
-                style={{
-                  fontSize: 56,
-                  fontWeight: 600,
-                  fontFamily: "monospace",
-                  letterSpacing: "0.14em",
-                  color: "#F4F4F5",
-                }}
-              >
-                482 910
-              </span>
-            </div>
+              Got a PIN? Jump in.
+            </h1>
+            <p
+              style={{
+                margin: 0,
+                fontSize: 28,
+                lineHeight: 1.35,
+                fontWeight: 500,
+                color: "#1B1B1F",
+              }}
+            >
+              Host a quiz on the big screen. Everyone plays on their phone.
+            </p>
+          </div>
+        </div>
 
-            {/* Compact 4-bar response distribution preview */}
+        {/* Right: White flat question card */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            width: 420,
+            backgroundColor: "#FFFFFF",
+            padding: 40,
+            gap: 28,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <span style={{ fontSize: 22, fontWeight: 700, color: "#1B1B1F" }}>
+              Try one question
+            </span>
+            <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
+              <circle
+                cx="32"
+                cy="32"
+                r="23"
+                stroke="#1B1B1F"
+                strokeOpacity="0.16"
+                strokeWidth="7"
+              />
+              <circle
+                cx="32"
+                cy="32"
+                r="23"
+                stroke="#D6331C"
+                strokeWidth="7"
+                strokeDasharray="108 145"
+                transform="rotate(-90 32 32)"
+              />
+              <line x1="32" y1="32" x2="32" y2="16" stroke="#D6331C" strokeWidth="5" />
+            </svg>
+          </div>
+
+          <p
+            style={{
+              margin: 0,
+              fontSize: 28,
+              lineHeight: 1.25,
+              fontWeight: 800,
+              color: "#1B1B1F",
+            }}
+          >
+            Which planet spins on its side?
+          </p>
+
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
             <div
               style={{
                 display: "flex",
-                flexDirection: "column",
+                flexDirection: "row",
+                alignItems: "center",
                 gap: 14,
+                padding: "14px 18px",
+                borderRadius: 6,
+                border: "2px solid #1B1B1F",
+                fontSize: 22,
+                fontWeight: 700,
+                color: "#1B1B1F",
               }}
             >
-              {bars.map((bar) => (
-                <div
-                  key={bar.letter}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        width: 28,
-                        height: 28,
-                        borderRadius: 6,
-                        fontSize: 15,
-                        fontWeight: 600,
-                        fontFamily: "monospace",
-                        backgroundColor: bar.correct ? "#C8F550" : "#131518",
-                        color: bar.correct ? "#0E0F11" : "#A1A6B3",
-                        border: bar.correct ? "none" : "1px solid #363B45",
-                      }}
-                    >
-                      {bar.letter}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 16,
-                        fontWeight: 600,
-                        fontFamily: "monospace",
-                        color: bar.correct ? "#C8F550" : "#A1A6B3",
-                      }}
-                    >
-                      {bar.pct}%
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      display: "flex",
-                      width: "100%",
-                      height: 8,
-                      borderRadius: 999,
-                      backgroundColor: "#131518",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        width: `${bar.pct}%`,
-                        height: "100%",
-                        borderRadius: 999,
-                        backgroundColor: bar.correct ? "#C8F550" : "#363B45",
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+              <span>A</span>
+              <span>Mars</span>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 14,
+                padding: "14px 18px",
+                borderRadius: 6,
+                backgroundColor: "#1F4FD8",
+                fontSize: 22,
+                fontWeight: 700,
+                color: "#FFFFFF",
+              }}
+            >
+              <span>B</span>
+              <span>Uranus</span>
             </div>
           </div>
         </div>

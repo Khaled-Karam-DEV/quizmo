@@ -1,6 +1,5 @@
 "use client";
 
-import { Trophy } from "lucide-react";
 import type { LeaderboardEntry } from "@/lib/realtime/types";
 import { LeaderboardView } from "./leaderboard-view";
 
@@ -20,57 +19,45 @@ export function PodiumView({
   const third = topThree[2] ?? null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {topThree.length > 0 ? (
-        <section className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-5 sm:p-8">
-          <div className="mb-6 flex items-center justify-center gap-2 text-center">
-            <Trophy className="h-4 w-4 text-lime" strokeWidth={2} />
-            <h2 className="font-display text-lg font-semibold text-ink-primary">
-              Final podium
-            </h2>
-          </div>
+        <section aria-label="Top three players" className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:items-end">
+          {second ? (
+            <div className="order-2 sm:order-1">
+              <PodiumSlot
+                entry={second}
+                place={2}
+                isSelf={second.playerId === highlightPlayerId}
+                heightClass="sm:min-h-[180px]"
+              />
+            </div>
+          ) : (
+            <div className="hidden sm:order-1 sm:block" />
+          )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end sm:gap-4">
-            {/* 2nd Place (left on desktop, 2nd on mobile) */}
-            {second ? (
-              <div className="order-2 sm:order-1">
-                <PodiumSlot
-                  entry={second}
-                  place={2}
-                  isSelf={second.playerId === highlightPlayerId}
-                  heightClass="sm:min-h-[168px]"
-                />
-              </div>
-            ) : (
-              <div className="hidden sm:order-1 sm:block" />
-            )}
+          {first ? (
+            <div className="order-1 sm:order-2">
+              <PodiumSlot
+                entry={first}
+                place={1}
+                isSelf={first.playerId === highlightPlayerId}
+                heightClass="sm:min-h-[232px]"
+              />
+            </div>
+          ) : null}
 
-            {/* 1st Place (center on desktop, top on mobile) */}
-            {first ? (
-              <div className="order-1 sm:order-2">
-                <PodiumSlot
-                  entry={first}
-                  place={1}
-                  isSelf={first.playerId === highlightPlayerId}
-                  heightClass="sm:min-h-[208px]"
-                />
-              </div>
-            ) : null}
-
-            {/* 3rd Place (right on desktop, 3rd on mobile) */}
-            {third ? (
-              <div className="order-3 sm:order-3">
-                <PodiumSlot
-                  entry={third}
-                  place={3}
-                  isSelf={third.playerId === highlightPlayerId}
-                  heightClass="sm:min-h-[144px]"
-                />
-              </div>
-            ) : (
-              <div className="hidden sm:order-3 sm:block" />
-            )}
-          </div>
+          {third ? (
+            <div className="order-3 sm:order-3">
+              <PodiumSlot
+                entry={third}
+                place={3}
+                isSelf={third.playerId === highlightPlayerId}
+                heightClass="sm:min-h-[152px]"
+              />
+            </div>
+          ) : (
+            <div className="hidden sm:order-3 sm:block" />
+          )}
         </section>
       ) : null}
 
@@ -78,7 +65,7 @@ export function PodiumView({
         <LeaderboardView
           entries={allEntries}
           highlightPlayerId={highlightPlayerId}
-          title="Full standings"
+          title="All players"
         />
       ) : null}
     </div>
@@ -94,59 +81,64 @@ interface PodiumSlotProps {
 
 function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
   const isFirst = place === 1;
+  const placeLabel = place === 1 ? "1st" : place === 2 ? "2nd" : "3rd";
 
   return (
     <div
-      className={`relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-md)] border transition-colors ${heightClass} ${
+      className={`flex flex-col justify-between gap-6 p-6 ${heightClass} ${
         isFirst
-          ? "border-lime/60 bg-elevated"
-          : "border-hairline bg-inset"
+          ? "bg-ink text-surface"
+          : isSelf
+            ? "border-2 border-blue bg-surface text-ink"
+            : "bg-surface text-ink"
       }`}
     >
-      {isFirst ? (
-        <div className="h-[3px] w-full bg-lime" aria-hidden="true" />
-      ) : null}
+      <div className="flex items-baseline justify-between gap-2">
+        <span
+          className={`font-expanded text-2xl tabular-nums ${
+            isFirst ? "text-bg" : "text-ink"
+          }`}
+        >
+          {placeLabel}
+        </span>
 
-      <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-2">
-          <span
-            className={`font-mono text-xs font-semibold tabular-nums ${
-              isFirst ? "text-lime" : "text-ink-muted"
-            }`}
-          >
-            #{place}
-          </span>
-
-          <div className="flex items-center gap-1.5">
-            {isSelf ? (
-              <span className="rounded-full bg-lime-soft px-2 py-0.5 font-mono text-[11px] font-medium text-lime">
-                You
-              </span>
-            ) : null}
-            {entry.isBot ? (
-              <span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-[11px] text-ink-muted">
-                Bot
-              </span>
-            ) : null}
-          </div>
+        <div className="flex items-baseline gap-2">
+          {isSelf ? (
+            <span
+              className={`text-base font-bold ${
+                isFirst ? "text-bg" : "text-blue"
+              }`}
+            >
+              You
+            </span>
+          ) : null}
+          {entry.isBot ? (
+            <span
+              className={`text-base ${
+                isFirst ? "text-surface/75" : "text-ink/65"
+              }`}
+            >
+              Bot
+            </span>
+          ) : null}
         </div>
+      </div>
 
-        <div className="space-y-1">
-          <p
-            className={`font-display font-semibold tracking-tight text-ink-primary break-words ${
-              isFirst ? "text-xl sm:text-2xl" : "text-lg sm:text-xl"
-            }`}
-          >
-            {entry.nickname}
-          </p>
-          <p
-            className={`font-mono font-semibold tabular-nums ${
-              isFirst ? "text-lg text-lime" : "text-base text-ink-secondary"
-            }`}
-          >
-            {entry.score.toLocaleString()} pts
-          </p>
-        </div>
+      <div className="space-y-1">
+        <p
+          className={`font-expanded leading-tight break-words ${
+            isFirst ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
+          }`}
+        >
+          {entry.nickname}
+        </p>
+        <p
+          className={`text-lg font-bold tabular-nums ${
+            isFirst ? "text-bg" : "text-ink/80"
+          }`}
+        >
+          {entry.score.toLocaleString()} pts
+        </p>
       </div>
     </div>
   );

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { StageHeader } from "@/components/stage-header";
 import { getRoomBundleByPin, joinRoomAsPlayer } from "@/lib/quizmo/api";
 import {
@@ -29,11 +29,11 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
     const trimmedNickname = nickname.trim();
 
     if (normalizedPin.length !== 6) {
-      setError("Enter a valid 6-digit room PIN.");
+      setError("Enter all 6 digits of the PIN.");
       return;
     }
     if (!trimmedNickname) {
-      setError("Choose a nickname to join the stage.");
+      setError("Enter a name to join.");
       return;
     }
 
@@ -43,12 +43,12 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
     try {
       const bundle = await getRoomBundleByPin(normalizedPin);
       if (!bundle) {
-        setError("Room not found. Check the 6-digit PIN.");
+        setError("No game with that PIN. Check the host's screen and try again.");
         setSubmitting(false);
         return;
       }
       if (bundle.room.status === "ended") {
-        setError("This room has ended.");
+        setError("That game has already ended.");
         setSubmitting(false);
         return;
       }
@@ -63,70 +63,65 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
       });
 
       router.push(`/play/${bundle.room.pin}`);
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Could not join this room."
-      );
+    } catch {
+      setError("Could not join that game right now. Try again.");
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
       <StageHeader
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-lg"
         rightSlot={
           <Link
             href="/"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-sm)] border border-hairline bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+            className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Home</span>
+            Home
           </Link>
         }
       />
 
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-8">
-        <section className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-6">
-          <div className="space-y-1.5">
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-ink-primary">
-              Join stage
-            </h1>
-            <p className="text-sm text-ink-secondary">
-              No sign-up needed. Enter the host PIN and your stage name.
-            </p>
-          </div>
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-8">
+        <section className="bg-surface p-6 sm:p-8">
+          <h1 className="font-expanded text-3xl leading-tight text-ink">
+            Join a game
+          </h1>
+          <p className="mt-2 text-base text-ink/80">
+            Enter the PIN from the host screen and pick your name.
+          </p>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
             <div className="space-y-2">
               <label
                 htmlFor="join-pin"
-                className="block text-xs font-medium text-ink-secondary"
+                className="block text-base font-bold text-ink"
               >
-                Room PIN
+                Game PIN
               </label>
               <input
                 id="join-pin"
                 type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={7}
+                maxLength={12}
                 value={formatPin(pin)}
                 onChange={(event) => {
                   setPin(normalizePin(event.target.value));
                   if (error) setError(null);
                 }}
-                placeholder="482 910"
-                className="min-h-14 w-full rounded-[var(--radius-md)] border border-border-strong bg-inset px-4 text-center font-mono text-2xl font-semibold tracking-[0.18em] text-ink-primary placeholder:text-ink-muted/60 focus-visible:border-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/40 tabular-nums"
+                aria-invalid={error ? "true" : "false"}
+                className="font-expanded min-h-14 w-full rounded-[6px] border-2 border-ink bg-surface px-4 text-center text-2xl tracking-[0.14em] text-ink tabular-nums focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
               />
             </div>
 
             <div className="space-y-2">
               <label
                 htmlFor="join-nickname"
-                className="block text-xs font-medium text-ink-secondary"
+                className="block text-base font-bold text-ink"
               >
-                Nickname
+                Your name
               </label>
               <input
                 id="join-nickname"
@@ -138,32 +133,26 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
                   setNickname(event.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="Your stage name"
-                className="min-h-12 w-full rounded-[var(--radius-md)] border border-border-strong bg-inset px-4 text-base text-ink-primary placeholder:text-ink-muted focus-visible:border-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/40"
+                className="min-h-14 w-full rounded-[6px] border-2 border-ink bg-surface px-4 text-lg font-medium text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
               />
             </div>
 
             {error ? (
-              <p
+              <div
                 role="alert"
-                className="rounded-[var(--radius-sm)] border border-error/30 bg-error-soft px-4 py-3 text-sm text-error"
+                className="flex items-start gap-2.5 border-l-4 border-ink bg-bg px-4 py-3 text-base font-medium text-ink"
               >
-                {error}
-              </p>
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+                <span>{error}</span>
+              </div>
             ) : null}
 
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-5 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-14 w-full cursor-pointer rounded-[6px] bg-ink px-6 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-              ) : null}
-              <span>{submitting ? "Joining…" : "Join stage"}</span>
-              {!submitting ? (
-                <ArrowRight className="h-4 w-4" strokeWidth={2} />
-              ) : null}
+              {submitting ? "Joining..." : "Join game"}
             </button>
           </form>
         </section>

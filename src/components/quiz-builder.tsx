@@ -3,17 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  Check,
-  Loader2,
-  Play,
-  Plus,
-  Save,
-  Trash2,
-} from "lucide-react";
+import { AlertCircle, Check } from "lucide-react";
 import { StageHeader } from "@/components/stage-header";
 import { createQuizWithQuestions, createRoom } from "@/lib/quizmo/api";
 import type { ChoiceTuple } from "@/lib/supabase/types";
@@ -115,12 +105,12 @@ export function QuizBuilder() {
       const q = questions[i];
       if (!q.prompt.trim()) {
         setActiveIndex(i);
-        return `Question ${String(i + 1).padStart(2, "0")} needs a prompt.`;
+        return `Question ${i + 1} needs a question.`;
       }
       const emptyChoiceIndex = q.choices.findIndex((choice) => !choice.trim());
       if (emptyChoiceIndex !== -1) {
         setActiveIndex(i);
-        return `Question ${String(i + 1).padStart(2, "0")} is missing choice ${CHOICE_LABELS[emptyChoiceIndex]}.`;
+        return `Question ${i + 1} is missing answer ${CHOICE_LABELS[emptyChoiceIndex]}.`;
       }
     }
     return null;
@@ -155,14 +145,10 @@ export function QuizBuilder() {
       }
 
       setSavedQuiz({ id: quiz.id, title: quiz.title });
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not save quiz.");
+    } catch {
+      setError("Could not save this quiz right now. Try again.");
     } finally {
-      if (mode === "save") {
-        setSavingMode(null);
-      } else {
-        setSavingMode(null);
-      }
+      setSavingMode(null);
     }
   }
 
@@ -173,8 +159,8 @@ export function QuizBuilder() {
     try {
       const room = await createRoom(savedQuiz.id);
       router.push(`/host/${room.pin}`);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to launch live room.");
+    } catch {
+      setError("Could not start a game right now. Try again.");
       setLaunchingSaved(false);
     }
   }
@@ -182,125 +168,115 @@ export function QuizBuilder() {
   const busy = savingMode !== null || launchingSaved;
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
       <StageHeader
         maxWidthClass="max-w-6xl"
         rightSlot={
           <Link
             href="/"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-sm)] border border-hairline bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+            className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Back</span>
+            Home
           </Link>
         }
       />
 
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
-        {/* Top Builder Control Bar */}
-        <section className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-5">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div className="grid flex-1 gap-4 sm:grid-cols-[1.3fr_1fr]">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="quiz-title"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  Quiz title
-                </label>
-                <input
-                  id="quiz-title"
-                  type="text"
-                  maxLength={140}
-                  value={title}
-                  onChange={(event) => {
-                    setTitle(event.target.value);
-                    if (savedQuiz) setSavedQuiz(null);
-                  }}
-                  placeholder="Design Systems Warmup"
-                  className="min-h-12 w-full rounded-[var(--radius-md)] border border-border-strong bg-inset px-4 font-display text-base font-medium text-ink-primary placeholder:text-ink-muted focus-visible:border-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/40"
-                />
-              </div>
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 pt-4 pb-12 sm:px-8 sm:pt-6">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <h1 className="font-expanded text-3xl leading-tight text-ink sm:text-4xl">
+            Create a quiz
+          </h1>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="quiz-description"
-                  className="block text-xs font-medium text-ink-secondary"
-                >
-                  Description <span className="text-ink-muted">(optional)</span>
-                </label>
-                <input
-                  id="quiz-description"
-                  type="text"
-                  maxLength={240}
-                  value={description}
-                  onChange={(event) => {
-                    setDescription(event.target.value);
-                    if (savedQuiz) setSavedQuiz(null);
-                  }}
-                  placeholder="Quick team check before the sprint review"
-                  className="min-h-12 w-full rounded-[var(--radius-md)] border border-hairline bg-inset px-4 text-sm text-ink-primary placeholder:text-ink-muted focus-visible:border-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/40"
-                />
-              </div>
-            </div>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handlePersist("save")}
+              className="min-h-12 cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {savingMode === "save" ? "Saving..." : "Save quiz"}
+            </button>
 
-            <div className="flex flex-col gap-2.5 sm:flex-row lg:shrink-0">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handlePersist("save")}
-                className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {savingMode === "save" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                ) : (
-                  <Save className="h-4 w-4" strokeWidth={1.75} />
-                )}
-                <span>{savingMode === "save" ? "Saving…" : "Save quiz"}</span>
-              </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handlePersist("launch")}
+              className="min-h-12 cursor-pointer rounded-[6px] bg-ink px-5 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {savingMode === "launch" ? "Starting..." : "Save and host"}
+            </button>
+          </div>
+        </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handlePersist("launch")}
-                className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-5 text-sm font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {savingMode === "launch" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                ) : (
-                  <Play className="h-4 w-4" strokeWidth={2} />
-                )}
-                <span>
-                  {savingMode === "launch" ? "Launching…" : "Save & launch room"}
-                </span>
-              </button>
-            </div>
+        {/* Quiz Title & Description */}
+        <section className="grid gap-5 bg-surface p-6 sm:grid-cols-[1.3fr_1fr] sm:p-8">
+          <div className="space-y-2">
+            <label
+              htmlFor="quiz-title"
+              className="block text-base font-bold text-ink"
+            >
+              Quiz title
+            </label>
+            <input
+              id="quiz-title"
+              type="text"
+              maxLength={140}
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                if (savedQuiz) setSavedQuiz(null);
+                if (error) setError(null);
+              }}
+              className="min-h-12 w-full rounded-[6px] border-2 border-ink bg-surface px-4 text-lg font-bold text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label
+              htmlFor="quiz-description"
+              className="block text-base font-bold text-ink"
+            >
+              Short description (optional)
+            </label>
+            <input
+              id="quiz-description"
+              type="text"
+              maxLength={240}
+              value={description}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                if (savedQuiz) setSavedQuiz(null);
+              }}
+              className="min-h-12 w-full rounded-[6px] border-2 border-ink/25 bg-surface px-4 text-base text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+            />
           </div>
         </section>
 
-        {/* Feedback banners */}
         {error ? (
           <div
             role="alert"
-            className="rounded-[var(--radius-md)] border border-error/30 bg-error-soft px-4 py-3 text-sm text-error"
+            className="flex items-start gap-2.5 border-l-4 border-ink bg-surface px-4 py-3 text-base font-medium text-ink"
           >
-            {error}
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+            <span>{error}</span>
           </div>
         ) : null}
 
         {savedQuiz ? (
-          <div className="flex flex-col justify-between gap-3 rounded-[var(--radius-md)] border border-lime/40 bg-lime-soft px-4 py-3 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-2.5 text-sm text-ink-primary">
-              <Check className="h-4 w-4 shrink-0 text-lime" strokeWidth={2.25} />
+          <div
+            role="status"
+            className="flex flex-col justify-between gap-4 border-l-4 border-blue bg-surface px-5 py-4 sm:flex-row sm:items-center"
+          >
+            <div className="flex items-center gap-2.5 text-base font-medium text-ink">
+              <Check className="h-5 w-5 shrink-0 text-blue" strokeWidth={2.5} />
               <span>
-                Saved <strong className="font-medium">{savedQuiz.title}</strong> to
-                your deck.
+                Saved <strong>{savedQuiz.title}</strong>.
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-4">
               <Link
                 href="/"
-                className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-border-strong bg-surface px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-elevated"
+                className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
               >
                 Back to home
               </Link>
@@ -308,97 +284,56 @@ export function QuizBuilder() {
                 type="button"
                 disabled={launchingSaved}
                 onClick={handleLaunchSaved}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] bg-lime px-4 text-xs font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:opacity-60"
+                className="min-h-11 cursor-pointer rounded-[6px] bg-ink px-4 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:opacity-60"
               >
-                {launchingSaved ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
-                ) : (
-                  <Play className="h-3.5 w-3.5" strokeWidth={2} />
-                )}
-                <span>Launch live room</span>
+                {launchingSaved ? "Starting..." : "Host now"}
               </button>
             </div>
           </div>
         ) : null}
 
-        {/* Builder Workspace: Rail + Active Editor */}
-        <div className="grid flex-1 gap-6 lg:grid-cols-[260px_1fr] lg:items-start">
-          {/* Question Rail */}
-          <aside className="space-y-3 rounded-[var(--radius-lg)] border border-hairline bg-surface p-4">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-medium text-ink-secondary">
-                Questions
-              </span>
-              <span className="font-mono text-xs text-ink-muted tabular-nums">
-                {String(questions.length).padStart(2, "0")}
+        {/* Question List + Editor */}
+        <div className="grid flex-1 gap-6 lg:grid-cols-[280px_1fr] lg:items-start">
+          {/* Question List */}
+          <aside className="space-y-4 bg-surface p-5">
+            <div className="flex items-baseline justify-between border-b-2 border-ink/15 pb-3">
+              <h2 className="text-base font-bold text-ink">Questions</h2>
+              <span className="text-base font-bold text-ink/75 tabular-nums">
+                {questions.length}
               </span>
             </div>
 
             <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-x-visible lg:pb-0">
               {questions.map((question, index) => {
                 const isActive = index === safeActiveIndex;
-                const label = question.prompt.trim() || "Untitled question";
+                const label = question.prompt.trim() || `Question ${index + 1}`;
                 return (
-                  <div
+                  <button
                     key={question.id}
-                    className={`group flex min-w-[180px] shrink-0 items-center gap-2 rounded-[var(--radius-md)] border p-2 transition-colors lg:min-w-0 ${
+                    type="button"
+                    onClick={() => setActiveIndex(index)}
+                    className={`flex min-h-12 min-w-[180px] shrink-0 cursor-pointer items-center justify-between gap-3 rounded-[6px] px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue lg:min-w-0 ${
                       isActive
-                        ? "border-lime bg-lime-soft"
-                        : "border-hairline bg-inset hover:border-border-strong"
+                        ? "bg-blue text-surface"
+                        : "bg-bg/35 text-ink hover:bg-bg/70"
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setActiveIndex(index)}
-                      className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left focus-visible:outline-none"
-                    >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-base font-bold">
+                        {label}
+                      </span>
                       <span
-                        className={`font-mono text-xs font-semibold tabular-nums ${
-                          isActive ? "text-lime" : "text-ink-muted"
+                        className={`block text-base tabular-nums ${
+                          isActive ? "text-surface/85" : "text-ink/70"
                         }`}
                       >
-                        {String(index + 1).padStart(2, "0")}
+                        {question.timerSec}s
                       </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-ink-primary">
-                          {label}
-                        </span>
-                        <span className="mt-0.5 block font-mono text-[11px] text-ink-muted tabular-nums">
-                          {question.timerSec}s
-                        </span>
-                      </span>
-                    </button>
-
-                    <div className="hidden items-center gap-0.5 lg:flex">
-                      <button
-                        type="button"
-                        aria-label={`Move question ${index + 1} up`}
-                        disabled={index === 0}
-                        onClick={() => handleMoveQuestion(index, -1)}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-ink-muted transition-colors hover:bg-elevated hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Move question ${index + 1} down`}
-                        disabled={index === questions.length - 1}
-                        onClick={() => handleMoveQuestion(index, 1)}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-ink-muted transition-colors hover:bg-elevated hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Delete question ${index + 1}`}
-                        disabled={questions.length <= 1}
-                        onClick={() => handleDeleteQuestion(index)}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-ink-muted transition-colors hover:bg-error-soft hover:text-error disabled:cursor-not-allowed disabled:opacity-30"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </button>
-                    </div>
-                  </div>
+                    </span>
+                    <span className="font-expanded shrink-0 text-base tabular-nums">
+                      {index + 1}
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -406,68 +341,58 @@ export function QuizBuilder() {
             <button
               type="button"
               onClick={handleAddQuestion}
-              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] border border-dashed border-border-strong bg-transparent px-3 text-sm font-medium text-ink-secondary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
+              className="min-h-12 w-full cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
             >
-              <Plus className="h-4 w-4" strokeWidth={1.75} />
-              <span>Add question</span>
+              Add question
             </button>
           </aside>
 
           {/* Active Question Editor */}
           {activeQuestion ? (
-            <section className="space-y-6 rounded-[var(--radius-lg)] border border-hairline bg-surface p-5 sm:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="rounded-full bg-lime-soft px-2.5 py-1 font-mono text-xs font-semibold text-lime tabular-nums">
-                    Q{String(safeActiveIndex + 1).padStart(2, "0")}
-                  </span>
-                  <span className="text-sm text-ink-secondary">
-                    Question editor
-                  </span>
-                </div>
+            <section className="space-y-6 bg-surface p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink/15 pb-4">
+                <h2 className="font-expanded text-2xl text-ink tabular-nums">
+                  Question {safeActiveIndex + 1}
+                </h2>
 
-                {/* Mobile reorder/delete controls */}
-                <div className="flex items-center gap-1 lg:hidden">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    aria-label="Move question up"
                     disabled={safeActiveIndex === 0}
                     onClick={() => handleMoveQuestion(safeActiveIndex, -1)}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] border border-hairline bg-inset text-ink-secondary disabled:opacity-30"
+                    className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <ArrowUp className="h-4 w-4" strokeWidth={1.75} />
+                    Move up
                   </button>
                   <button
                     type="button"
-                    aria-label="Move question down"
                     disabled={safeActiveIndex === questions.length - 1}
                     onClick={() => handleMoveQuestion(safeActiveIndex, 1)}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] border border-hairline bg-inset text-ink-secondary disabled:opacity-30"
+                    className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <ArrowDown className="h-4 w-4" strokeWidth={1.75} />
+                    Move down
                   </button>
                   <button
                     type="button"
-                    aria-label="Delete question"
                     disabled={questions.length <= 1}
                     onClick={() => handleDeleteQuestion(safeActiveIndex)}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] border border-hairline bg-inset text-ink-secondary hover:text-error disabled:opacity-30"
+                    className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                    Delete
                   </button>
                 </div>
               </div>
 
               {/* Prompt */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-baseline justify-between gap-2">
                   <label
                     htmlFor="question-prompt"
-                    className="text-sm font-medium text-ink-primary"
+                    className="text-base font-bold text-ink"
                   >
-                    Prompt
+                    Question
                   </label>
-                  <span className="font-mono text-xs text-ink-muted tabular-nums">
+                  <span className="text-base text-ink/70 tabular-nums">
                     {activeQuestion.prompt.length}/280
                   </span>
                 </div>
@@ -480,16 +405,15 @@ export function QuizBuilder() {
                     const value = event.target.value;
                     updateActiveQuestion((current) => ({ ...current, prompt: value }));
                   }}
-                  placeholder="Which CSS unit adapts directly to mobile browser viewport chrome?"
-                  className="w-full resize-none rounded-[var(--radius-md)] border border-border-strong bg-inset px-4 py-3 font-display text-lg font-medium leading-snug text-ink-primary placeholder:text-ink-muted focus-visible:border-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/40"
+                  className="w-full resize-none rounded-[6px] border-2 border-ink bg-surface px-4 py-3 text-xl font-bold leading-snug text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                 />
               </div>
 
-              {/* Timer presets */}
-              <div className="space-y-2.5">
-                <span className="block text-sm font-medium text-ink-primary">
-                  Countdown timer
-                </span>
+              {/* Time limit */}
+              <fieldset className="space-y-3">
+                <legend className="text-base font-bold text-ink">
+                  Time limit
+                </legend>
                 <div className="flex flex-wrap gap-2">
                   {TIMER_PRESETS.map((seconds) => {
                     const selected = activeQuestion.timerSec === seconds;
@@ -497,16 +421,17 @@ export function QuizBuilder() {
                       <button
                         key={seconds}
                         type="button"
+                        aria-pressed={selected}
                         onClick={() =>
                           updateActiveQuestion((current) => ({
                             ...current,
                             timerSec: seconds,
                           }))
                         }
-                        className={`min-h-11 min-w-[60px] cursor-pointer rounded-[var(--radius-md)] border px-4 font-mono text-sm font-medium transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
+                        className={`min-h-12 min-w-[68px] cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
                           selected
-                            ? "border-lime bg-lime-soft text-lime"
-                            : "border-hairline bg-inset text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                            ? "border-blue bg-blue text-surface"
+                            : "border-ink/25 bg-surface text-ink hover:border-ink"
                         }`}
                       >
                         {seconds}s
@@ -514,58 +439,60 @@ export function QuizBuilder() {
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
-              {/* 4 Choices */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-ink-primary">
-                    Answer choices
-                  </span>
-                  <span className="text-xs text-ink-muted">
-                    Select the letter marking the correct answer
-                  </span>
-                </div>
+              {/* Answers */}
+              <fieldset className="space-y-3">
+                <legend className="text-base font-bold text-ink">
+                  Answers — mark which one is right
+                </legend>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2">
                   {CHOICE_LABELS.map((letter, choiceIndex) => {
                     const isCorrect = activeQuestion.correctIndex === choiceIndex;
+                    const inputId = `choice-input-${choiceIndex}`;
                     return (
                       <div
                         key={letter}
-                        className={`flex items-center gap-2.5 rounded-[var(--radius-md)] border p-2 transition-colors ${
+                        className={`space-y-2 p-4 ${
                           isCorrect
-                            ? "border-lime bg-lime-soft/60"
-                            : "border-hairline bg-inset"
+                            ? "border-2 border-blue bg-bg/25"
+                            : "border-2 border-ink/15 bg-surface"
                         }`}
                       >
-                        <button
-                          type="button"
-                          aria-label={`Mark choice ${letter} as correct`}
-                          aria-pressed={isCorrect}
-                          onClick={() =>
-                            updateActiveQuestion((current) => ({
-                              ...current,
-                              correctIndex: choiceIndex,
-                            }))
-                          }
-                          className={`inline-flex min-h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border font-mono text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
-                            isCorrect
-                              ? "border-lime bg-lime text-lime-ink"
-                              : "border-border-strong bg-surface text-ink-secondary hover:border-lime hover:text-lime"
-                          }`}
-                        >
-                          {isCorrect ? (
-                            <Check className="h-4 w-4" strokeWidth={2.5} />
-                          ) : (
-                            letter
-                          )}
-                        </button>
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor={inputId}
+                            className="text-base font-bold text-ink"
+                          >
+                            Answer {letter}
+                          </label>
+                          <button
+                            type="button"
+                            aria-pressed={isCorrect}
+                            onClick={() =>
+                              updateActiveQuestion((current) => ({
+                                ...current,
+                                correctIndex: choiceIndex,
+                              }))
+                            }
+                            className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[6px] px-3 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                              isCorrect
+                                ? "bg-blue text-surface"
+                                : "border-2 border-ink/25 bg-surface text-ink hover:border-ink"
+                            }`}
+                          >
+                            {isCorrect ? (
+                              <Check className="h-4 w-4 shrink-0" strokeWidth={2.5} />
+                            ) : null}
+                            <span>{isCorrect ? "Correct" : "Mark right"}</span>
+                          </button>
+                        </div>
 
                         <input
+                          id={inputId}
                           type="text"
                           maxLength={120}
-                          aria-label={`Choice ${letter} text`}
                           value={activeQuestion.choices[choiceIndex]}
                           onChange={(event) => {
                             const value = event.target.value;
@@ -575,14 +502,13 @@ export function QuizBuilder() {
                               return { ...current, choices: nextChoices };
                             });
                           }}
-                          placeholder={`Option ${letter}`}
-                          className="min-h-12 min-w-0 flex-1 bg-transparent px-2 text-sm text-ink-primary placeholder:text-ink-muted focus-visible:outline-none"
+                          className="min-h-12 w-full rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                         />
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
             </section>
           ) : null}
         </div>

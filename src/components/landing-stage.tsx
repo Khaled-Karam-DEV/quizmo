@@ -3,15 +3,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowRight,
-  Loader2,
-  Play,
-  Plus,
-} from "lucide-react";
+import { AlertCircle } from "lucide-react";
+import { SampleQuestionPanel } from "@/components/sample-question-panel";
 import { StageHeader } from "@/components/stage-header";
 import {
   createRoom,
+  getRoomBundleByPin,
   launchInstantDemoRoom,
   listQuizzesWithCounts,
   type QuizSummary,
@@ -26,6 +23,8 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
   const router = useRouter();
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
+  const [checkingPin, setCheckingPin] = useState(false);
+
   const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
   const [quizzesLoading, setQuizzesLoading] = useState(supabaseReady);
   const [quizzesError, setQuizzesError] = useState<string | null>(null);
@@ -44,11 +43,9 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
           setQuizzesError(null);
         }
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (active) {
-          setQuizzesError(
-            err instanceof Error ? err.message : "Could not load quizzes."
-          );
+          setQuizzesError("Could not load your quizzes right now. Refresh and try again.");
         }
       })
       .finally(() => {
@@ -66,6 +63,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
     const resetBusy = () => {
       setDemoLaunching(false);
       setHostingQuizId(null);
+      setCheckingPin(false);
     };
     window.addEventListener("pageshow", resetBusy);
     return () => {
@@ -76,7 +74,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
 
   async function handleStartDemo() {
     if (!supabaseReady) {
-      setActionError("Connect Supabase environment variables to launch a demo room.");
+      setActionError("Connect the database first to start a demo game.");
       return;
     }
     setActionError(null);
@@ -86,7 +84,9 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
       router.push(`/host/${room.pin}?demo=1`);
     } catch (err: unknown) {
       setActionError(
-        err instanceof Error ? err.message : "Failed to launch demo room."
+        err instanceof Error && err.message.includes("No demo quiz")
+          ? "No sample quiz is loaded yet. Run the sample setup first."
+          : "Could not start a demo game right now. Try again."
       );
       setDemoLaunching(false);
     }
@@ -94,7 +94,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
 
   async function handleHostQuiz(quizId: string) {
     if (!supabaseReady) {
-      setActionError("Connect Supabase environment variables to host a room.");
+      setActionError("Connect the database first to host a quiz.");
       return;
     }
     setActionError(null);
@@ -102,236 +102,232 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
     try {
       const room = await createRoom(quizId);
       router.push(`/host/${room.pin}`);
-    } catch (err: unknown) {
-      setActionError(
-        err instanceof Error ? err.message : "Failed to create live room."
-      );
+    } catch {
+      setActionError("Could not start a game for that quiz. Try again.");
       setHostingQuizId(null);
     }
   }
 
-  function handleJoinSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleJoinSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const digits = normalizePin(pinInput);
     if (digits.length !== 6) {
-      setPinError("Enter all 6 digits of the room PIN.");
+      setPinError("Enter all 6 digits of the PIN.");
       return;
     }
+    if (!supabaseReady) {
+      setPinError("Could not check that PIN right now. Try again.");
+      return;
+    }
+
     setPinError(null);
-    router.push(`/join?pin=${digits}`);
+    setCheckingPin(true);
+
+    try {
+      const bundle = await getRoomBundleByPin(digits);
+      if (!bundle) {
+        setPinError("No game with that PIN. Check the host's screen and try again.");
+        setCheckingPin(false);
+        return;
+      }
+      if (bundle.room.status === "ended") {
+        setPinError("That game has already ended.");
+        setCheckingPin(false);
+        return;
+      }
+      router.push(`/join?pin=${digits}`);
+    } catch {
+      setPinError("Could not check that PIN right now. Try again.");
+      setCheckingPin(false);
+    }
   }
 
   const busy = demoLaunching || hostingQuizId !== null;
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
-      <StageHeader />
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+      <StageHeader
+        rightSlot={
+          <Link
+            href="/builder"
+            className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+          >
+            Create a quiz
+          </Link>
+        }
+      />
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-12 px-5 py-8 sm:px-8 sm:py-12">
-        {/* Hero Stage */}
-        <section className="grid gap-8 lg:grid-cols-[1.25fr_0.9fr] lg:items-center lg:gap-10">
+      <main className="flex flex-1 flex-col">
+        {/* Hero: Join area + playable sample question */}
+        <section className="mx-auto grid w-full max-w-6xl gap-10 px-5 pt-4 pb-12 sm:px-8 sm:pt-8 sm:pb-16 lg:grid-cols-[1fr_1.05fr] lg:items-start lg:gap-12 lg:pt-12">
+          {/* Dominant Join Area */}
           <div className="space-y-6">
-            <h1 className="font-display text-[clamp(2rem,5vw,3.5rem)] leading-[1.08] font-semibold tracking-[-0.025em] text-ink-primary">
-              Live rounds for the room, built to read in a palm
+            <h1 className="font-expanded text-[clamp(2.25rem,5.5vw,3.75rem)] leading-[1.04] tracking-[-0.02em] text-ink">
+              Got a PIN?
+              <br />
+              Jump in.
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-ink-secondary sm:text-lg">
-              Launch timed trivia with a 6-digit room PIN. Players join by
-              nickname on their phones with zero sign-up and stay locked to a
-              shared countdown.
-            </p>
-
-            <div className="flex flex-col gap-3 pt-1 sm:flex-row">
-              <button
-                type="button"
-                onClick={handleStartDemo}
-                disabled={busy}
-                className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-5 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {demoLaunching ? (
-                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                ) : (
-                  <Play className="h-4 w-4" strokeWidth={2} />
-                )}
-                <span>{demoLaunching ? "Launching demo…" : "Start instant demo"}</span>
-              </button>
-
-              <Link
-                href="/builder"
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-surface px-5 font-medium text-ink-primary transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
-              >
-                <Plus className="h-4 w-4 text-ink-secondary" strokeWidth={1.75} />
-                <span>Build a quiz</span>
-              </Link>
-            </div>
-
-            {actionError ? (
-              <p
-                role="alert"
-                className="rounded-[var(--radius-sm)] border border-error/30 bg-error-soft px-4 py-3 text-sm text-error"
-              >
-                {actionError}
-              </p>
-            ) : null}
-          </div>
-
-          {/* Join a live room card */}
-          <div className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-6">
-            <div className="flex items-center justify-between border-b border-hairline pb-4">
-              <span className="text-sm font-medium text-ink-primary">
-                Join a live room
-              </span>
-              <span className="font-mono text-xs text-ink-muted tabular-nums">
-                6-digit PIN
-              </span>
-            </div>
-
-            <form onSubmit={handleJoinSubmit} className="mt-5 space-y-4">
-              <div>
-                <label htmlFor="landing-pin-input" className="sr-only">
-                  6-digit room PIN
+            <form onSubmit={handleJoinSubmit} noValidate className="max-w-md space-y-4">
+              <div className="space-y-2">
+                <label
+                  htmlFor="landing-pin-input"
+                  className="block text-base font-bold text-ink"
+                >
+                  Game PIN
                 </label>
                 <input
                   id="landing-pin-input"
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  maxLength={7}
+                  maxLength={12}
                   value={formatPin(pinInput)}
                   onChange={(event) => {
                     const nextDigits = normalizePin(event.target.value);
                     setPinInput(nextDigits);
-                    if (pinError && nextDigits.length === 6) {
-                      setPinError(null);
-                    }
+                    if (pinError) setPinError(null);
                   }}
-                  placeholder="482 910"
                   aria-invalid={pinError ? "true" : "false"}
-                  className="min-h-14 w-full rounded-[var(--radius-md)] border border-border-strong bg-inset px-4 text-center font-mono text-2xl font-semibold tracking-[0.18em] text-ink-primary placeholder:text-ink-muted/60 focus-visible:border-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/40 tabular-nums"
+                  aria-describedby={pinError ? "landing-pin-error" : undefined}
+                  className="font-expanded min-h-14 w-full rounded-[6px] border-2 border-ink bg-surface px-4 text-center text-2xl tracking-[0.14em] text-ink tabular-nums focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                 />
               </div>
 
               {pinError ? (
-                <p role="alert" className="text-xs text-error">
-                  {pinError}
-                </p>
+                <div
+                  id="landing-pin-error"
+                  role="alert"
+                  className="flex items-start gap-2.5 border-l-4 border-ink bg-surface px-4 py-3 text-base font-medium text-ink"
+                >
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+                  <span>{pinError}</span>
+                </div>
               ) : null}
 
               <button
                 type="submit"
-                className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-5 font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                disabled={checkingPin}
+                className="min-h-14 w-full cursor-pointer rounded-[6px] bg-ink px-6 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span>Join room</span>
-                <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
+                {checkingPin ? "Checking PIN..." : "Join game"}
               </button>
             </form>
           </div>
+
+          {/* Playable local sample question */}
+          <SampleQuestionPanel />
         </section>
 
-        {/* Ready to host deck */}
-        <section className="space-y-4 border-t border-hairline pt-8">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="font-display text-xl font-semibold tracking-tight text-ink-primary">
-                Ready to host
-              </h2>
-              <p className="mt-1 text-sm text-ink-secondary">
-                Launch a fresh room PIN from the seeded deck or a quiz you built
-              </p>
-            </div>
-            <Link
-              href="/builder"
-              className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-ink-secondary transition-colors hover:text-lime"
-            >
-              <Plus className="h-4 w-4" strokeWidth={1.75} />
-              <span>New quiz</span>
-            </Link>
-          </div>
+        {/* Host Section (full-width square white block) */}
+        <section className="w-full flex-1 bg-surface py-12 sm:py-16">
+          <div className="mx-auto w-full max-w-6xl space-y-8 px-5 sm:px-8">
+            <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+              <div className="space-y-2">
+                <h2 className="font-expanded text-3xl leading-tight text-ink sm:text-4xl">
+                  Host a quiz
+                </h2>
+                <p className="max-w-xl text-base text-ink/80">
+                  Pick a quiz, share the PIN, and everyone plays on their phone.
+                </p>
+              </div>
 
-          {!supabaseReady ? (
-            <div className="rounded-[var(--radius-md)] border border-hairline bg-surface p-5 text-sm text-ink-secondary">
-              Configure <span className="font-mono text-ink-primary">NEXT_PUBLIC_SUPABASE_URL</span>{" "}
-              and <span className="font-mono text-ink-primary">NEXT_PUBLIC_SUPABASE_ANON_KEY</span>{" "}
-              to load quizzes and launch rooms.
+              <div className="flex flex-wrap items-center gap-5">
+                <Link
+                  href="/builder"
+                  className="inline-flex min-h-12 items-center justify-center rounded-[6px] bg-ink px-5 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                >
+                  Create a quiz
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={handleStartDemo}
+                  disabled={busy}
+                  className="cursor-pointer text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {demoLaunching ? "Starting demo..." : "Try a demo game"}
+                </button>
+              </div>
             </div>
-          ) : quizzesLoading ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {[0, 1].map((skeleton) => (
-                <div
-                  key={skeleton}
-                  className="h-32 animate-pulse rounded-[var(--radius-lg)] border border-hairline bg-surface"
-                />
-              ))}
-            </div>
-          ) : quizzesError ? (
-            <div className="rounded-[var(--radius-md)] border border-error/30 bg-error-soft p-4 text-sm text-error">
-              {quizzesError}
-            </div>
-          ) : quizzes.length === 0 ? (
-            <div className="rounded-[var(--radius-md)] border border-hairline bg-surface p-6 text-center">
-              <p className="text-sm text-ink-secondary">
-                No quizzes found yet. Build your first round in under a minute.
-              </p>
-              <Link
-                href="/builder"
-                className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-md)] bg-lime px-4 text-sm font-medium text-lime-ink"
+
+            {actionError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 border-l-4 border-ink bg-bg px-4 py-3 text-base font-medium text-ink"
               >
-                <Plus className="h-4 w-4" strokeWidth={2} />
-                <span>Build a quiz</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {quizzes.map((quiz) => {
-                const isHosting = hostingQuizId === quiz.id;
-                return (
-                  <article
-                    key={quiz.id}
-                    className="flex flex-col justify-between gap-4 rounded-[var(--radius-lg)] border border-hairline bg-surface p-5"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-3">
-                        <h3 className="font-display text-lg font-semibold leading-snug text-ink-primary">
-                          {quiz.title}
-                        </h3>
-                        {quiz.is_demo ? (
-                          <span className="shrink-0 rounded-full bg-lime-soft px-2.5 py-1 font-mono text-xs font-medium text-lime">
-                            Demo
-                          </span>
-                        ) : null}
-                      </div>
-                      {quiz.description ? (
-                        <p className="line-clamp-2 text-sm text-ink-secondary">
-                          {quiz.description}
-                        </p>
-                      ) : null}
-                    </div>
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+                <span>{actionError}</span>
+              </div>
+            ) : null}
 
-                    <div className="flex items-center justify-between gap-3 border-t border-hairline pt-4">
-                      <span className="font-archivo-black text-base text-ink-muted tabular-nums">
-                        {quiz.questionCount}{" "}
-                        {quiz.questionCount === 1 ? "question" : "questions"}
-                      </span>
+            {!supabaseReady ? (
+              <p className="border-t-2 border-ink/15 pt-6 text-base text-ink">
+                Connect your database to load quizzes and start games.
+              </p>
+            ) : quizzesLoading ? (
+              <div className="divide-y-2 divide-ink/10 border-t-2 border-b-2 border-ink/15">
+                {[0, 1, 2].map((row) => (
+                  <div key={row} className="flex items-center justify-between py-5">
+                    <div className="h-6 w-56 bg-bg/50" />
+                    <div className="h-12 w-24 rounded-[6px] bg-bg/50" />
+                  </div>
+                ))}
+              </div>
+            ) : quizzesError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 border-l-4 border-ink bg-bg px-4 py-3 text-base font-medium text-ink"
+              >
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+                <span>{quizzesError}</span>
+              </div>
+            ) : quizzes.length === 0 ? (
+              <div className="border-t-2 border-ink/15 pt-8">
+                <p className="text-lg font-medium text-ink">
+                  No quizzes yet. Create your first one.
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y-2 divide-ink/15 border-t-2 border-b-2 border-ink/15">
+                {quizzes.map((quiz) => {
+                  const isHosting = hostingQuizId === quiz.id;
+                  return (
+                    <li
+                      key={quiz.id}
+                      className="flex flex-col justify-between gap-4 py-5 sm:flex-row sm:items-center sm:gap-6"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                          <h3 className="text-xl font-bold leading-snug text-ink">
+                            {quiz.title}
+                          </h3>
+                          {quiz.is_demo ? (
+                            <span className="text-base font-semibold text-blue">
+                              Sample
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-base text-ink/75 tabular-nums">
+                          {quiz.questionCount}{" "}
+                          {quiz.questionCount === 1 ? "question" : "questions"}
+                        </p>
+                      </div>
 
                       <button
                         type="button"
                         disabled={busy || quiz.questionCount === 0}
                         onClick={() => handleHostQuiz(quiz.id)}
-                        className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-12 shrink-0 cursor-pointer items-center justify-center rounded-[6px] bg-ink px-6 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {isHosting ? (
-                          <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
-                        ) : (
-                          <Play className="h-3.5 w-3.5" strokeWidth={2} />
-                        )}
-                        <span>{isHosting ? "Launching…" : "Host live"}</span>
+                        {isHosting ? "Starting..." : "Host"}
                       </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </section>
       </main>
     </div>

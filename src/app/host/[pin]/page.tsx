@@ -5,8 +5,8 @@ import { StageHeader } from "@/components/stage-header";
 import { normalizePin } from "@/lib/quizmo/session";
 
 export const metadata: Metadata = {
-  title: "Host Stage — Quizmo",
-  description: "Run live rounds with a 6-digit room PIN, QR code, real-time timer, and podium.",
+  title: "Host game — Quizmo",
+  description: "Show the PIN, run each question, and share final scores.",
 };
 
 interface HostPageProps {
@@ -22,11 +22,11 @@ async function HostPageContent({ params, searchParams }: HostPageProps) {
 
 function HostPageFallback() {
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
       <StageHeader maxWidthClass="max-w-6xl" />
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
-        <div className="h-56 animate-pulse rounded-[var(--radius-lg)] border border-hairline bg-surface" />
-        <div className="h-44 animate-pulse rounded-[var(--radius-lg)] border border-hairline bg-surface" />
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 sm:px-8">
+        <div className="h-56 bg-surface" />
+        <div className="h-44 bg-surface" />
       </main>
     </div>
   );

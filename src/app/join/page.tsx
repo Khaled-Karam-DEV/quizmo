@@ -5,8 +5,8 @@ import { StageHeader } from "@/components/stage-header";
 import { normalizePin } from "@/lib/quizmo/session";
 
 export const metadata: Metadata = {
-  title: "Join Room — Quizmo",
-  description: "Enter a 6-digit room PIN and pick a nickname to join the live stage.",
+  title: "Join a game — Quizmo",
+  description: "Enter the 6-digit PIN from the host screen and pick your name.",
 };
 
 interface JoinPageProps {
@@ -20,10 +20,10 @@ async function JoinPageContent({ searchParams }: JoinPageProps) {
 
 function JoinPageFallback() {
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
-      <StageHeader maxWidthClass="max-w-md" />
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-8">
-        <div className="h-80 animate-pulse rounded-[var(--radius-lg)] border border-hairline bg-surface" />
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+      <StageHeader maxWidthClass="max-w-lg" />
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-8">
+        <div className="h-80 bg-surface" />
       </main>
     </div>
   );

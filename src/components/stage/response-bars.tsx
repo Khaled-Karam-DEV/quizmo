@@ -25,7 +25,7 @@ export function ResponseBars({
   const safeTotal = Math.max(0, totalAnswers);
 
   return (
-    <ul className={compact ? "space-y-2.5" : "space-y-3"}>
+    <ul className={compact ? "space-y-3" : "space-y-4"}>
       {choices.map((label, index) => {
         const count = counts[index] ?? 0;
         const pct = safeTotal > 0 ? Math.round((count / safeTotal) * 100) : 0;
@@ -38,71 +38,59 @@ export function ResponseBars({
         return (
           <li
             key={index}
-            className={`rounded-[var(--radius-md)] border transition-colors ${
-              compact ? "p-3" : "p-4"
-            } ${
+            className={`bg-surface ${compact ? "p-4" : "p-5"} ${
               isCorrect
-                ? "border-lime bg-lime-soft/70"
+                ? "border-2 border-ink"
                 : isWrongPick
-                  ? "border-error bg-error-soft/70"
-                  : "border-hairline bg-surface"
+                  ? "border-2 border-blue"
+                  : "border-2 border-ink/10"
             }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-start gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
                 <span
-                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] font-mono text-xs font-semibold ${
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-base font-bold ${
                     isCorrect
-                      ? "bg-lime text-lime-ink"
+                      ? "bg-ink text-surface"
                       : isWrongPick
-                        ? "bg-error text-canvas"
-                        : "border border-border-strong bg-inset text-ink-secondary"
+                        ? "bg-blue text-surface"
+                        : "bg-bg text-ink"
                   }`}
                 >
-                  {CHOICE_LABELS[index]}
+                  {CHOICE_LETTERS_SAFE[index]}
                 </span>
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-1">
                   <p
-                    className={`font-medium leading-snug break-words ${
-                      compact ? "text-sm" : "text-base"
-                    } ${
-                      isCorrect
-                        ? "text-ink-primary"
-                        : isWrongPick
-                          ? "text-ink-primary"
-                          : "text-ink-secondary"
+                    className={`font-bold leading-snug break-words text-ink ${
+                      compact ? "text-base" : "text-lg sm:text-xl"
                     }`}
                   >
                     {label}
                   </p>
+                  {isCorrect ? (
+                    <span className="inline-flex items-center gap-1.5 text-base font-bold text-ink">
+                      <Check className="h-4 w-4 shrink-0" strokeWidth={2.5} />
+                      <span>Correct</span>
+                    </span>
+                  ) : isWrongPick ? (
+                    <span className="inline-flex items-center gap-1.5 text-base font-bold text-blue">
+                      <X className="h-4 w-4 shrink-0" strokeWidth={2.5} />
+                      <span>Your answer</span>
+                    </span>
+                  ) : null}
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
-                {isCorrect ? (
-                  <Check className="h-4 w-4 text-lime" strokeWidth={2} />
-                ) : isWrongPick ? (
-                  <X className="h-4 w-4 text-error" strokeWidth={2} />
-                ) : null}
-                <span
-                  className={
-                    isCorrect ? "font-semibold text-lime" : "text-ink-primary"
-                  }
-                >
-                  {pct}%
-                </span>
-                <span className="text-ink-muted">({count})</span>
+              <div className="flex shrink-0 items-baseline gap-2 text-base tabular-nums">
+                <span className="font-expanded text-lg text-ink">{pct}%</span>
+                <span className="text-ink/75">({count})</span>
               </div>
             </div>
 
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-inset">
+            <div className="mt-3 h-3 w-full overflow-hidden bg-bg/40">
               <div
-                className={`h-full w-full origin-left rounded-full transition-transform duration-500 ease-out ${
-                  isCorrect
-                    ? "bg-lime"
-                    : isWrongPick
-                      ? "bg-error/80"
-                      : "bg-border-strong"
+                className={`h-full w-full origin-left transition-transform duration-500 ease-out ${
+                  isCorrect ? "bg-ink" : isWrongPick ? "bg-blue" : "bg-ink/35"
                 }`}
                 style={{ transform: `scaleX(${pct / 100})` }}
                 aria-hidden="true"
@@ -114,3 +102,5 @@ export function ResponseBars({
     </ul>
   );
 }
+
+const CHOICE_LETTERS_SAFE = CHOICE_LABELS;

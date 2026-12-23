@@ -3,18 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  CheckCircle2,
-  Clock,
-  Flame,
-  Home,
-  Loader2,
-  Lock,
-  LogOut,
-  Radio,
-  Users,
-  XCircle,
-} from "lucide-react";
+import { AlertCircle, Check, Clock, X } from "lucide-react";
+import { CountdownRing } from "@/components/countdown-ring";
 import { StageHeader } from "@/components/stage-header";
 import { LeaderboardView } from "@/components/stage/leaderboard-view";
 import { PodiumView } from "@/components/stage/podium-view";
@@ -53,13 +43,6 @@ const CHOICE_LABELS = ["A", "B", "C", "D"] as const;
 
 interface PlayerStageProps {
   pin: string;
-}
-
-function formatTimecode(seconds: number): string {
-  const clamped = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 function buildLeaderboardFromPlayers(players: Player[]): LeaderboardEntry[] {
@@ -127,7 +110,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
       .then(async (result) => {
         if (!active) return;
         if (!result) {
-          setError("This room is no longer available.");
+          setError("That game is no longer open.");
           return;
         }
 
@@ -233,9 +216,9 @@ export function PlayerStage({ pin }: PlayerStageProps) {
 
         setError(null);
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : "Failed to load room.");
+        setError("Could not load this game. Try again.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -246,7 +229,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
     };
   }, [pin, router]);
 
-  // Realtime Broadcast + Presence + player INSERT subscription
+  // Broadcast + Presence + player INSERT subscription
   useEffect(() => {
     if (!bundle || !session) return;
     const supabase = getSupabaseClient();
@@ -356,12 +339,10 @@ export function PlayerStage({ pin }: PlayerStageProps) {
         questionId: activeQuestion.questionId,
         playerId: session.playerId,
       });
-    } catch (err) {
+    } catch {
       setIsLocked(false);
       setSelectedChoice(null);
-      setSubmitError(
-        err instanceof Error ? err.message : "Could not lock answer. Try again."
-      );
+      setSubmitError("Could not send your answer. Tap again.");
     } finally {
       setSubmittingChoice(false);
     }
@@ -390,169 +371,132 @@ export function PlayerStage({ pin }: PlayerStageProps) {
   const inputDisabled = isLocked || submittingChoice || countdown.isExpired;
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
       <StageHeader
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-lg"
         rightSlot={
-          <span className="rounded-full border border-hairline bg-surface px-3 py-1 font-mono text-xs font-medium text-ink-primary tabular-nums">
+          <span className="text-base font-bold text-ink tabular-nums">
             PIN {formatPin(pin)}
           </span>
         }
       />
 
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-between gap-6 px-5 py-6">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-6 px-5 pt-2 pb-10">
         {loading ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-ink-secondary">
-            <Loader2 className="h-6 w-6 animate-spin text-lime" strokeWidth={2} />
-            <span className="text-sm">Connecting to stage…</span>
+          <div className="flex flex-1 items-center justify-center">
+            <p className="font-expanded text-xl text-ink">Joining game...</p>
           </div>
         ) : error || !bundle || !session ? (
-          <div className="my-auto rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 text-center">
-            <h1 className="font-display text-xl font-semibold text-ink-primary">
-              Connection issue
+          <section className="my-auto bg-surface p-6 text-center sm:p-8">
+            <h1 className="font-expanded text-2xl text-ink">
+              Could not join game
             </h1>
-            <p className="mt-2 text-sm text-ink-secondary">
-              {error ?? "Could not join this stage."}
+            <p className="mt-2 text-base text-ink/80">
+              {error ?? "Check the PIN and try again."}
             </p>
             <Link
               href={`/join?pin=${pin}`}
-              className="mt-6 inline-flex min-h-11 items-center justify-center rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              className="mt-6 inline-flex min-h-12 items-center justify-center rounded-[6px] bg-ink px-6 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
             >
-              Rejoin room
+              Try again
             </Link>
-          </div>
+          </section>
         ) : (
           <>
-            {/* PHASE 1: WAITING LOBBY */}
+            {/* LOBBY */}
             {phase === "lobby" ? (
               <>
-                <section className="space-y-4">
-                  <div className="flex items-center justify-center">
-                    <span className="inline-flex items-center gap-2 rounded-full border border-hairline bg-surface px-3.5 py-1.5 font-mono text-xs text-ink-secondary">
-                      <Radio
-                        className={`h-3.5 w-3.5 ${
-                          isConnected ? "text-lime" : "text-ink-muted"
-                        }`}
-                        strokeWidth={1.75}
-                      />
-                      <span>
-                        {isConnected
-                          ? "Connected · Waiting for host"
-                          : "Connecting to room…"}
-                      </span>
+                <section className="bg-surface p-6 sm:p-8">
+                  <p className={`text-base font-bold ${isConnected ? "text-red" : "text-ink/70"}`}>
+                    {isConnected ? "You're in" : "Connecting..."}
+                  </p>
+                  <h1 className="font-expanded mt-2 text-3xl leading-tight text-ink break-words">
+                    {session.nickname}
+                  </h1>
+                  <p className="mt-3 text-base font-medium text-ink">
+                    {bundle.quiz.title} ·{" "}
+                    <span className="tabular-nums">
+                      {bundle.questions.length}{" "}
+                      {bundle.questions.length === 1 ? "question" : "questions"}
+                    </span>
+                  </p>
+                  <p className="mt-2 text-base text-ink/75">
+                    Waiting for the host to start.
+                  </p>
+                </section>
+
+                <section className="bg-surface p-6">
+                  <div className="flex items-baseline justify-between border-b-2 border-ink/15 pb-3">
+                    <h2 className="font-expanded text-xl text-ink">Players</h2>
+                    <span className="text-base text-ink/75 tabular-nums">
+                      {players.length}
                     </span>
                   </div>
 
-                  <div className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 text-center">
-                    <p className="text-xs font-medium text-lime">
-                      You&apos;re in
-                    </p>
-                    <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink-primary break-words">
-                      {session.nickname}
-                    </h1>
-                    <p className="mt-3 text-sm text-ink-secondary">
-                      {bundle.quiz.title}
-                    </p>
-                    <p className="mt-1 font-mono text-xs text-ink-muted tabular-nums">
-                      <span className="font-archivo-black text-base">
-                        {bundle.questions.length}{" "}
-                        {bundle.questions.length === 1 ? "question" : "questions"}
-                      </span>{" "}
-                      · Watch this screen when the round begins
-                    </p>
-                  </div>
-
-                  <div className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-5">
-                    <div className="flex items-center justify-between border-b border-hairline pb-3">
-                      <div className="flex items-center gap-2 text-sm font-medium text-ink-primary">
-                        <Users className="h-4 w-4 text-lime" strokeWidth={1.75} />
-                        <span>In the room</span>
-                      </div>
-                      <span className="font-mono text-xs text-ink-secondary tabular-nums">
-                        {players.length}{" "}
-                        {players.length === 1 ? "player" : "players"}
-                      </span>
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {players.map((player) => {
-                        const isSelf = player.id === session.playerId;
-                        return (
-                          <span
-                            key={player.id}
-                            className={`rounded-full border px-3 py-1 text-xs font-medium ${
-                              isSelf
-                                ? "border-lime bg-lime-soft text-lime"
-                                : "border-hairline bg-inset text-ink-secondary"
-                            }`}
-                          >
+                  <ul className="divide-y-2 divide-ink/10">
+                    {players.map((player) => {
+                      const isSelf = player.id === session.playerId;
+                      return (
+                        <li
+                          key={player.id}
+                          className="flex items-baseline justify-between gap-3 py-3"
+                        >
+                          <span className="text-base font-bold text-ink">
                             {player.nickname}
-                            {isSelf ? " (you)" : ""}
                           </span>
-                        );
-                      })}
-                    </div>
-                  </div>
+                          {isSelf ? (
+                            <span className="text-base font-semibold text-blue">
+                              You
+                            </span>
+                          ) : player.is_bot ? (
+                            <span className="text-base text-ink/65">Bot</span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </section>
 
                 <button
                   type="button"
                   onClick={handleLeave}
-                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] border border-hairline bg-surface px-4 text-sm font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
+                  className="mt-auto min-h-12 w-full cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                 >
-                  <LogOut className="h-4 w-4" strokeWidth={1.75} />
-                  <span>Leave room</span>
+                  Leave game
                 </button>
               </>
             ) : null}
 
-            {/* PHASE 2: ACTIVE QUESTION */}
+            {/* ACTIVE QUESTION */}
             {phase === "question" && activeQuestion ? (
               <div className="flex flex-1 flex-col gap-5">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between font-mono text-xs tabular-nums">
-                    <span className="rounded-full border border-hairline bg-surface px-3 py-1 font-medium text-ink-primary">
-                      Q{activeQuestion.index + 1} / {activeQuestion.total}
-                    </span>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="font-expanded text-lg text-ink tabular-nums">
+                    Question {activeQuestion.index + 1} of {activeQuestion.total}
+                  </span>
 
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1 font-semibold ${
-                        countdown.remainingSec <= 5
-                          ? "text-error"
-                          : "text-lime"
-                      }`}
-                    >
-                      <Clock className="h-3.5 w-3.5" strokeWidth={2} />
-                      {formatTimecode(countdown.remainingSec)}
-                    </span>
-                  </div>
-
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
-                    <div
-                      className={`h-full w-full origin-left rounded-full transition-transform duration-100 ease-linear ${
-                        countdown.remainingSec <= 5 ? "bg-error" : "bg-lime"
-                      }`}
-                      style={{
-                        transform: `scaleX(${countdown.progress})`,
-                      }}
-                      aria-hidden="true"
-                    />
-                  </div>
+                  <CountdownRing
+                    progress={countdown.progress}
+                    size={62}
+                    strokeWidth={6}
+                    label={String(Math.max(0, Math.ceil(countdown.remainingSec)))}
+                  />
                 </div>
 
-                <section className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-5">
-                  <h1 className="font-display text-xl leading-snug font-semibold tracking-tight text-ink-primary">
+                <section className="bg-surface p-5 sm:p-6">
+                  <h1 className="font-expanded text-2xl leading-snug text-ink">
                     {activeQuestion.prompt}
                   </h1>
                 </section>
 
                 {submitError ? (
-                  <p
+                  <div
                     role="alert"
-                    className="rounded-[var(--radius-md)] border border-error bg-error-soft px-4 py-2.5 text-xs text-error"
+                    className="flex items-start gap-2.5 border-l-4 border-ink bg-surface px-4 py-3 text-base font-medium text-ink"
                   >
-                    {submitError}
-                  </p>
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+                    <span>{submitError}</span>
+                  </div>
                 ) : null}
 
                 <div className="grid gap-3">
@@ -564,147 +508,114 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                         type="button"
                         onClick={() => void handleSelectChoice(index)}
                         disabled={inputDisabled}
-                        className={`flex min-h-[60px] w-full items-center gap-3 rounded-[var(--radius-md)] border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
+                        aria-pressed={isSelected}
+                        className={`flex min-h-[60px] w-full items-center gap-3.5 rounded-[6px] px-4 py-3 text-left text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
                           isSelected
-                            ? "border-lime bg-lime-soft text-ink-primary"
+                            ? "cursor-default border-2 border-blue bg-blue text-surface"
                             : inputDisabled
-                              ? "cursor-not-allowed border-hairline bg-surface/60 text-ink-muted"
-                              : "cursor-pointer border-hairline bg-surface text-ink-primary hover:border-border-strong hover:bg-elevated active:border-lime"
+                              ? "cursor-not-allowed border-2 border-ink/10 bg-surface/75 text-ink/55"
+                              : "cursor-pointer border-2 border-ink bg-surface text-ink hover:bg-ink hover:text-surface active:bg-blue active:text-surface"
                         }`}
                       >
                         <span
-                          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] font-mono text-sm font-semibold ${
+                          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-base font-bold ${
                             isSelected
-                              ? "bg-lime text-lime-ink"
-                              : "border border-border-strong bg-inset text-ink-secondary"
+                              ? "bg-surface text-blue"
+                              : "bg-bg text-ink"
                           }`}
                         >
                           {CHOICE_LABELS[index]}
                         </span>
-                        <span className="text-sm font-medium leading-snug sm:text-base">
-                          {choice}
-                        </span>
+                        <span className="leading-snug">{choice}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="mt-auto flex items-center justify-center">
-                  {isLocked && selectedChoice !== null ? (
-                    <span className="inline-flex items-center gap-2 rounded-full border border-lime/50 bg-lime-soft px-4 py-2 font-mono text-xs font-medium text-lime">
-                      <Lock className="h-3.5 w-3.5" strokeWidth={2} />
-                      <span>Answer locked · Waiting for reveal</span>
-                    </span>
-                  ) : countdown.isExpired ? (
-                    <span className="inline-flex items-center gap-2 rounded-full border border-border-strong bg-surface px-4 py-2 font-mono text-xs text-ink-secondary">
-                      <Clock className="h-3.5 w-3.5 text-error" strokeWidth={2} />
-                      <span>Time&apos;s up · Waiting for reveal</span>
-                    </span>
-                  ) : (
-                    <span className="font-mono text-xs text-ink-muted">
-                      Tap one answer to lock it in
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : null}
-
-            {/* PHASE 3: REVEAL */}
-            {phase === "reveal" && activeQuestion && revealPayload ? (
-              <div className="flex flex-1 flex-col gap-5">
-                <section
-                  className={`rounded-[var(--radius-lg)] border p-5 text-center ${
-                    myOutcome?.isCorrect
-                      ? "border-lime bg-lime-soft"
-                      : "border-error bg-error-soft"
-                  }`}
-                >
-                  <div className="flex flex-col items-center gap-2">
-                    {myOutcome?.isCorrect ? (
-                      <CheckCircle2
-                        className="h-8 w-8 text-lime"
-                        strokeWidth={2}
-                      />
-                    ) : (
-                      <XCircle
-                        className="h-8 w-8 text-error"
-                        strokeWidth={2}
-                      />
-                    )}
-                    <h1 className="font-display text-2xl font-semibold text-ink-primary">
-                      {myOutcome?.isCorrect
-                        ? "Correct"
-                        : myOutcome?.choiceIndex === null ||
-                            myOutcome?.choiceIndex === undefined
-                          ? "No answer"
-                          : "Incorrect"}
-                    </h1>
-
-                    <div className="flex flex-wrap items-center justify-center gap-2 font-mono tabular-nums">
-                      <span
-                        className={`text-base font-semibold ${
-                          myOutcome?.isCorrect ? "text-lime" : "text-error"
-                        }`}
-                      >
-                        +{(myOutcome?.pointsAwarded ?? 0).toLocaleString()} pts
-                      </span>
-                      {myOutcome && myOutcome.streak >= 2 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-lime/40 bg-canvas/40 px-2 py-0.5 text-xs font-medium text-lime">
-                          <Flame className="h-3 w-3" strokeWidth={2} />
-                          {myOutcome.streak}× streak
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                </section>
-
-                <div className="space-y-2.5">
-                  <p className="font-mono text-xs text-ink-muted tabular-nums">
-                    Q{activeQuestion.index + 1} · {revealPayload.totalAnswers}{" "}
-                    {revealPayload.totalAnswers === 1 ? "answer" : "answers"}
-                  </p>
-                  <ResponseBars
-                    choices={activeQuestion.choices}
-                    counts={revealPayload.counts}
-                    totalAnswers={revealPayload.totalAnswers}
-                    correctIndex={revealPayload.correctIndex}
-                    selectedChoiceIndex={
-                      myOutcome?.choiceIndex ?? selectedChoice
-                    }
-                    compact
-                  />
-                </div>
-
-                <p className="mt-auto text-center font-mono text-xs text-ink-muted">
-                  Waiting for host to open leaderboard…
+                <p className="mt-auto text-center text-base font-medium text-ink">
+                  {isLocked && selectedChoice !== null
+                    ? "Answer locked. Waiting for everyone else."
+                    : countdown.isExpired
+                      ? "Time's up. Waiting for the answer."
+                      : "Tap an answer."}
                 </p>
               </div>
             ) : null}
 
-            {/* PHASE 4: LEADERBOARD */}
+            {/* REVEAL */}
+            {phase === "reveal" && activeQuestion && revealPayload ? (
+              <div className="flex flex-1 flex-col gap-5">
+                <section
+                  role="status"
+                  className={`flex flex-col items-center gap-2 p-6 text-center ${
+                    myOutcome?.isCorrect
+                      ? "border-2 border-ink bg-surface"
+                      : "border-2 border-ink bg-surface"
+                  }`}
+                >
+                  {myOutcome?.isCorrect ? (
+                    <Check className="h-9 w-9 text-ink" strokeWidth={2.5} />
+                  ) : myOutcome?.choiceIndex === null ||
+                    myOutcome?.choiceIndex === undefined ? (
+                    <Clock className="h-9 w-9 text-red" strokeWidth={2.5} />
+                  ) : (
+                    <X className="h-9 w-9 text-blue" strokeWidth={2.5} />
+                  )}
+
+                  <h1 className="font-expanded text-3xl text-ink">
+                    {myOutcome?.isCorrect
+                      ? "Correct"
+                      : myOutcome?.choiceIndex === null ||
+                          myOutcome?.choiceIndex === undefined
+                        ? "Time's up"
+                        : "Incorrect"}
+                  </h1>
+
+                  <p className="text-lg font-bold text-ink tabular-nums">
+                    +{(myOutcome?.pointsAwarded ?? 0).toLocaleString()} pts
+                    {myOutcome && myOutcome.streak >= 2
+                      ? ` · ${myOutcome.streak} in a row`
+                      : ""}
+                  </p>
+                </section>
+
+                <ResponseBars
+                  choices={activeQuestion.choices}
+                  counts={revealPayload.counts}
+                  totalAnswers={revealPayload.totalAnswers}
+                  correctIndex={revealPayload.correctIndex}
+                  selectedChoiceIndex={
+                    myOutcome?.choiceIndex ?? selectedChoice
+                  }
+                  compact
+                />
+
+                <p className="mt-auto text-center text-base font-medium text-ink">
+                  Waiting for the host to show scores.
+                </p>
+              </div>
+            ) : null}
+
+            {/* LEADERBOARD */}
             {phase === "leaderboard" ? (
               <div className="flex flex-1 flex-col gap-5">
                 {myLeaderboardEntry ? (
-                  <section className="flex items-center justify-between rounded-[var(--radius-lg)] border border-lime/60 bg-lime-soft p-5">
+                  <section className="flex items-center justify-between gap-4 bg-ink p-6 text-surface">
                     <div>
-                      <p className="font-mono text-xs text-lime">
-                        Your position
-                      </p>
-                      <p className="mt-1 font-display text-3xl font-semibold text-ink-primary tabular-nums">
+                      <p className="text-base text-surface/80">Your place</p>
+                      <p className="font-expanded mt-1 text-4xl text-bg tabular-nums">
                         #{myLeaderboardEntry.rank}
                       </p>
                     </div>
-                    <div className="text-right font-mono tabular-nums">
-                      <p className="text-xl font-semibold text-ink-primary">
-                        {myLeaderboardEntry.score.toLocaleString()}
+                    <div className="text-right tabular-nums">
+                      <p className="font-expanded text-2xl text-surface">
+                        {myLeaderboardEntry.score.toLocaleString()} pts
                       </p>
                       {myLeaderboardEntry.delta > 0 ? (
-                        <p className="text-xs font-medium text-lime">
+                        <p className="text-base font-bold text-bg">
                           +{myLeaderboardEntry.delta.toLocaleString()} this round
                         </p>
-                      ) : (
-                        <p className="text-xs text-ink-secondary">points</p>
-                      )}
+                      ) : null}
                     </div>
                   </section>
                 ) : null}
@@ -712,25 +623,25 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                 <LeaderboardView
                   entries={leaderboardEntries}
                   highlightPlayerId={session.playerId}
-                  title="Live standings"
+                  title="Scores"
                 />
 
-                <p className="mt-auto text-center font-mono text-xs text-ink-muted">
-                  Waiting for host to advance…
+                <p className="mt-auto text-center text-base font-medium text-ink">
+                  Waiting for the next question.
                 </p>
               </div>
             ) : null}
 
-            {/* PHASE 5: FINAL PODIUM */}
+            {/* FINAL RESULTS */}
             {phase === "podium" && podiumPayload ? (
-              <div className="flex flex-1 flex-col gap-5">
-                <div className="text-center">
-                  <p className="font-mono text-xs text-lime">
-                    Session complete
-                  </p>
-                  <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-ink-primary">
-                    {bundle.quiz.title}
+              <div className="flex flex-1 flex-col gap-6">
+                <div>
+                  <h1 className="font-expanded text-3xl text-ink">
+                    Final results
                   </h1>
+                  <p className="mt-1 text-base font-medium text-ink">
+                    {bundle.quiz.title}
+                  </p>
                 </div>
 
                 <PodiumView
@@ -739,19 +650,18 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   highlightPlayerId={session.playerId}
                 />
 
-                <div className="mt-auto grid gap-3">
+                <div className="mt-auto flex flex-col gap-3">
                   <Link
                     href="/join"
-                    className="inline-flex min-h-12 w-full items-center justify-center rounded-[var(--radius-md)] bg-lime px-5 text-sm font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                    className="inline-flex min-h-14 w-full items-center justify-center rounded-[6px] bg-ink px-6 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                   >
-                    Join another room
+                    Join another game
                   </Link>
                   <Link
                     href="/"
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-hairline bg-surface px-4 text-sm font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                    className="inline-flex min-h-12 w-full items-center justify-center text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                   >
-                    <Home className="h-4 w-4" strokeWidth={1.75} />
-                    <span>Back to home</span>
+                    Back to home
                   </Link>
                 </div>
               </div>

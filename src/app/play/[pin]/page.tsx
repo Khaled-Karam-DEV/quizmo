@@ -5,8 +5,8 @@ import { StageHeader } from "@/components/stage-header";
 import { normalizePin } from "@/lib/quizmo/session";
 
 export const metadata: Metadata = {
-  title: "Live Stage — Quizmo",
-  description: "Play along live in Quizmo with synced questions, instant feedback, and rankings.",
+  title: "Play — Quizmo",
+  description: "Answer each question on your phone and follow the scores.",
 };
 
 interface PlayPageProps {
@@ -20,10 +20,10 @@ async function PlayPageContent({ params }: PlayPageProps) {
 
 function PlayPageFallback() {
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
-      <StageHeader maxWidthClass="max-w-md" />
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-6">
-        <div className="h-64 animate-pulse rounded-[var(--radius-lg)] border border-hairline bg-surface" />
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+      <StageHeader maxWidthClass="max-w-lg" />
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-6">
+        <div className="h-64 bg-surface" />
       </main>
     </div>
   );
