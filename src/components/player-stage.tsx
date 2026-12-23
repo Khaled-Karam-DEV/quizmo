@@ -416,7 +416,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
             </p>
             <Link
               href={`/join?pin=${pin}`}
-              className="mt-6 inline-flex min-h-11 items-center justify-center rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary"
+              className="mt-6 inline-flex min-h-11 items-center justify-center rounded-[var(--radius-md)] border border-border-strong bg-elevated px-4 text-sm font-medium text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               Rejoin room
             </Link>
@@ -444,7 +444,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   </div>
 
                   <div className="rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 text-center">
-                    <p className="text-xs font-medium tracking-wide text-lime uppercase">
+                    <p className="text-xs font-medium text-lime">
                       You&apos;re in
                     </p>
                     <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-ink-primary break-words">
@@ -472,7 +472,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                       </span>
                     </div>
 
-                    <div className="mt-3.5 flex flex-wrap gap-2">
+                    <div className="mt-4 flex flex-wrap gap-2">
                       {players.map((player) => {
                         const isSelf = player.id === session.playerId;
                         return (
@@ -527,11 +527,11 @@ export function PlayerStage({ pin }: PlayerStageProps) {
 
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
                     <div
-                      className={`h-full rounded-full transition-[width] duration-100 ease-linear ${
+                      className={`h-full w-full origin-left rounded-full transition-transform duration-100 ease-linear ${
                         countdown.remainingSec <= 5 ? "bg-error" : "bg-lime"
                       }`}
                       style={{
-                        width: `${Math.round(countdown.progress * 100)}%`,
+                        transform: `scaleX(${countdown.progress})`,
                       }}
                       aria-hidden="true"
                     />
@@ -562,7 +562,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                         type="button"
                         onClick={() => void handleSelectChoice(index)}
                         disabled={inputDisabled}
-                        className={`flex min-h-[60px] w-full items-center gap-3.5 rounded-[var(--radius-md)] border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
+                        className={`flex min-h-[60px] w-full items-center gap-3 rounded-[var(--radius-md)] border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
                           isSelected
                             ? "border-lime bg-lime-soft text-ink-primary"
                             : inputDisabled
@@ -685,7 +685,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                 {myLeaderboardEntry ? (
                   <section className="flex items-center justify-between rounded-[var(--radius-lg)] border border-lime/60 bg-lime-soft p-5">
                     <div>
-                      <p className="font-mono text-xs text-lime uppercase">
+                      <p className="font-mono text-xs text-lime">
                         Your position
                       </p>
                       <p className="mt-1 font-display text-3xl font-semibold text-ink-primary tabular-nums">
@@ -723,7 +723,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
             {phase === "podium" && podiumPayload ? (
               <div className="flex flex-1 flex-col gap-5">
                 <div className="text-center">
-                  <p className="font-mono text-xs text-lime uppercase">
+                  <p className="font-mono text-xs text-lime">
                     Session complete
                   </p>
                   <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-ink-primary">
@@ -740,13 +740,13 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                 <div className="mt-auto grid gap-3">
                   <Link
                     href="/join"
-                    className="inline-flex min-h-12 w-full items-center justify-center rounded-[var(--radius-md)] bg-lime px-5 text-sm font-medium text-lime-ink transition-opacity hover:opacity-90"
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-[var(--radius-md)] bg-lime px-5 text-sm font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                   >
                     Join another room
                   </Link>
                   <Link
                     href="/"
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-hairline bg-surface px-4 text-sm font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-hairline bg-surface px-4 text-sm font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                   >
                     <Home className="h-4 w-4" strokeWidth={1.75} />
                     <span>Back to home</span>

@@ -35,7 +35,7 @@ export function LeaderboardView({
 
       {entries.length === 0 ? (
         <p className="py-8 text-center text-sm text-ink-secondary">
-          No scores recorded yet.
+          No scores recorded yet
         </p>
       ) : (
         <ol className="mt-4 space-y-2">
@@ -66,17 +66,17 @@ export function LeaderboardView({
                       {entry.nickname}
                     </span>
                     {isSelf ? (
-                      <span className="shrink-0 rounded-full border border-lime/50 bg-lime-soft px-2 py-0.5 font-mono text-[10px] font-medium text-lime uppercase">
+                      <span className="shrink-0 rounded-full border border-lime/50 bg-lime-soft px-2 py-0.5 font-mono text-[11px] font-medium text-lime">
                         You
                       </span>
                     ) : null}
                     {entry.isBot ? (
-                      <span className="shrink-0 rounded-full border border-border-strong px-2 py-0.5 font-mono text-[10px] text-ink-muted uppercase">
+                      <span className="shrink-0 rounded-full border border-border-strong px-2 py-0.5 font-mono text-[11px] text-ink-muted">
                         Bot
                       </span>
                     ) : null}
                     {entry.streak >= 2 ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-lime-soft px-2 py-0.5 font-mono text-[10px] font-medium text-lime tabular-nums">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-lime-soft px-2 py-0.5 font-mono text-[11px] font-medium text-lime tabular-nums">
                         <Flame className="h-3 w-3" strokeWidth={2} />
                         {entry.streak}×
                       </span>

@@ -30,10 +30,30 @@ export const viewport: Viewport = {
   themeColor: "#0E0F11",
 };
 
+const siteUrl = "https://quizmo-seven.vercel.app";
+const siteTitle = "Quizmo — Live Stage Quiz";
+const siteDescription =
+  "Real-time quiz and live audience engagement web app. Launch timed rounds with a 6-digit PIN and answer together from any phone.";
+
 export const metadata: Metadata = {
-  title: "Quizmo — Live Stage Quiz",
-  description:
-    "Real-time quiz and live audience engagement web app. Launch timed rounds with a 6-digit PIN and answer together from any phone.",
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: siteTitle,
+    template: "%s",
+  },
+  description: siteDescription,
+  openGraph: {
+    type: "website",
+    url: siteUrl,
+    siteName: "Quizmo",
+    title: siteTitle,
+    description: siteDescription,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: siteTitle,
+    description: siteDescription,
+  },
 };
 
 export default function RootLayout({

@@ -135,7 +135,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
         <section className="grid gap-8 lg:grid-cols-[1.25fr_0.9fr] lg:items-center lg:gap-10">
           <div className="space-y-6">
             <h1 className="font-display text-[clamp(2rem,5vw,3.5rem)] leading-[1.08] font-semibold tracking-[-0.025em] text-ink-primary">
-              Live rounds for the room, built to read in a palm.
+              Live rounds for the room, built to read in a palm
             </h1>
 
             <p className="max-w-xl text-base leading-relaxed text-ink-secondary sm:text-lg">
@@ -171,7 +171,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
             {actionError ? (
               <p
                 role="alert"
-                className="rounded-[var(--radius-sm)] border border-error/30 bg-error-soft px-3.5 py-2.5 text-sm text-error"
+                className="rounded-[var(--radius-sm)] border border-error/30 bg-error-soft px-4 py-3 text-sm text-error"
               >
                 {actionError}
               </p>
@@ -243,7 +243,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                 Ready to host
               </h2>
               <p className="mt-1 text-sm text-ink-secondary">
-                Launch a fresh room PIN from the seeded deck or a quiz you built.
+                Launch a fresh room PIN from the seeded deck or a quiz you built
               </p>
             </div>
             <Link

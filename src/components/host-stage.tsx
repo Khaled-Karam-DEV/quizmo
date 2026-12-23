@@ -793,7 +793,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                 <section className="grid gap-6 rounded-[var(--radius-lg)] border border-hairline bg-surface p-6 sm:p-8 lg:grid-cols-[1.4fr_auto] lg:items-center">
                   <div className="space-y-5">
                     <div className="space-y-2">
-                      <span className="text-xs font-medium tracking-wide text-ink-secondary uppercase">
+                      <span className="text-xs font-medium text-ink-secondary">
                         Join with room PIN
                       </span>
                       <div className="font-mono text-[clamp(2.75rem,7vw,4.5rem)] leading-none font-semibold tracking-[0.14em] text-ink-primary tabular-nums">
@@ -929,7 +929,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                               </span>
                             </div>
                             {player.is_bot ? (
-                              <span className="shrink-0 rounded-full border border-border-strong px-2 py-0.5 font-mono text-[10px] text-ink-secondary uppercase">
+                              <span className="shrink-0 rounded-full border border-border-strong px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
                                 Bot
                               </span>
                             ) : null}
@@ -1008,10 +1008,10 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                 {/* Server-anchored countdown bar */}
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
                   <div
-                    className={`h-full rounded-full transition-[width] duration-100 ease-linear ${
+                    className={`h-full w-full origin-left rounded-full transition-transform duration-100 ease-linear ${
                       countdown.remainingSec <= 5 ? "bg-error" : "bg-lime"
                     }`}
-                    style={{ width: `${Math.round(countdown.progress * 100)}%` }}
+                    style={{ transform: `scaleX(${countdown.progress})` }}
                     aria-hidden="true"
                   />
                 </div>
@@ -1051,7 +1051,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                     type="button"
                     onClick={() => void lockAndRevealQuestion()}
                     disabled={busyAction !== null}
-                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {busyAction === "reveal" ? (
                       <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
@@ -1100,7 +1100,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                     type="button"
                     onClick={() => void showLeaderboard()}
                     disabled={busyAction !== null}
-                    className="inline-flex min-h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex min-h-12 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {busyAction === "leaderboard" ? (
                       <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
@@ -1140,7 +1140,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       type="button"
                       onClick={() => void showPodium()}
                       disabled={busyAction !== null}
-                      className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {busyAction === "podium" ? (
                         <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
@@ -1154,7 +1154,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       type="button"
                       onClick={() => void startQuestion(currentQuestionIndex + 1)}
                       disabled={busyAction !== null}
-                      className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {busyAction === "start" ? (
                         <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
@@ -1172,7 +1172,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
             {phase === "podium" ? (
               <div className="flex flex-1 flex-col gap-6">
                 <div className="text-center">
-                  <p className="font-mono text-xs text-lime uppercase">
+                  <p className="font-mono text-xs text-lime">
                     Session complete
                   </p>
                   <h1 className="mt-1 font-display text-[clamp(1.75rem,3.5vw,2.5rem)] font-semibold tracking-tight text-ink-primary">
@@ -1188,7 +1188,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                 <div className="mt-auto flex flex-col gap-3 rounded-[var(--radius-lg)] border border-hairline bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
                   <Link
                     href="/"
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-5 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-elevated px-5 text-sm font-medium text-ink-primary transition-colors hover:border-lime hover:text-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                   >
                     <Home className="h-4 w-4" strokeWidth={1.75} />
                     <span>Back to home</span>
@@ -1198,7 +1198,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                     type="button"
                     onClick={() => void handlePlayAgain()}
                     disabled={busyAction !== null}
-                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-lime px-6 font-medium text-lime-ink transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {busyAction === "replay" ? (
                       <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />

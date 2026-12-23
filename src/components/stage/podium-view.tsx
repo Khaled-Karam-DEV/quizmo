@@ -110,7 +110,7 @@ function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
       <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <span
-            className={`font-mono text-xs font-semibold tracking-wide uppercase tabular-nums ${
+            className={`font-mono text-xs font-semibold tabular-nums ${
               isFirst ? "text-lime" : "text-ink-muted"
             }`}
           >
@@ -119,12 +119,12 @@ function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
 
           <div className="flex items-center gap-1.5">
             {isSelf ? (
-              <span className="rounded-full bg-lime-soft px-2 py-0.5 font-mono text-[10px] font-medium text-lime uppercase">
+              <span className="rounded-full bg-lime-soft px-2 py-0.5 font-mono text-[11px] font-medium text-lime">
                 You
               </span>
             ) : null}
             {entry.isBot ? (
-              <span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-[10px] text-ink-muted uppercase">
+              <span className="rounded-full border border-border-strong px-2 py-0.5 font-mono text-[11px] text-ink-muted">
                 Bot
               </span>
             ) : null}

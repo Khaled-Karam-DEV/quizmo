@@ -80,9 +80,9 @@ export function ResponseBars({
 
               <div className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
                 {isCorrect ? (
-                  <Check className="h-4 w-4 text-lime" strokeWidth={2.5} />
+                  <Check className="h-4 w-4 text-lime" strokeWidth={2} />
                 ) : isWrongPick ? (
-                  <X className="h-4 w-4 text-error" strokeWidth={2.5} />
+                  <X className="h-4 w-4 text-error" strokeWidth={2} />
                 ) : null}
                 <span
                   className={
@@ -97,14 +97,14 @@ export function ResponseBars({
 
             <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-inset">
               <div
-                className={`h-full rounded-full transition-all duration-500 ease-out ${
+                className={`h-full w-full origin-left rounded-full transition-transform duration-500 ease-out ${
                   isCorrect
                     ? "bg-lime"
                     : isWrongPick
                       ? "bg-error/80"
                       : "bg-border-strong"
                 }`}
-                style={{ width: `${pct}%` }}
+                style={{ transform: `scaleX(${pct / 100})` }}
                 aria-hidden="true"
               />
             </div>

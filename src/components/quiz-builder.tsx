@@ -289,7 +289,7 @@ export function QuizBuilder() {
         ) : null}
 
         {savedQuiz ? (
-          <div className="flex flex-col justify-between gap-3 rounded-[var(--radius-md)] border border-lime/40 bg-lime-soft px-4 py-3.5 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-3 rounded-[var(--radius-md)] border border-lime/40 bg-lime-soft px-4 py-3 sm:flex-row sm:items-center">
             <div className="flex items-center gap-2.5 text-sm text-ink-primary">
               <Check className="h-4 w-4 shrink-0 text-lime" strokeWidth={2.25} />
               <span>
@@ -300,7 +300,7 @@ export function QuizBuilder() {
             <div className="flex items-center gap-2">
               <Link
                 href="/"
-                className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-border-strong bg-surface px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-elevated"
+                className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-border-strong bg-surface px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-elevated"
               >
                 Back to home
               </Link>
@@ -308,7 +308,7 @@ export function QuizBuilder() {
                 type="button"
                 disabled={launchingSaved}
                 onClick={handleLaunchSaved}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] bg-lime px-3.5 text-xs font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:opacity-60"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] bg-lime px-4 text-xs font-medium text-lime-ink transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 {launchingSaved ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
@@ -503,7 +503,7 @@ export function QuizBuilder() {
                             timerSec: seconds,
                           }))
                         }
-                        className={`min-h-11 min-w-[60px] cursor-pointer rounded-[var(--radius-md)] border px-3.5 font-mono text-sm font-medium transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
+                        className={`min-h-11 min-w-[60px] cursor-pointer rounded-[var(--radius-md)] border px-4 font-mono text-sm font-medium transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
                           selected
                             ? "border-lime bg-lime-soft text-lime"
                             : "border-hairline bg-inset text-ink-secondary hover:border-border-strong hover:text-ink-primary"

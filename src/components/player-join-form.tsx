@@ -146,7 +146,7 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
             {error ? (
               <p
                 role="alert"
-                className="rounded-[var(--radius-sm)] border border-error/30 bg-error-soft px-3.5 py-2.5 text-sm text-error"
+                className="rounded-[var(--radius-sm)] border border-error/30 bg-error-soft px-4 py-3 text-sm text-error"
               >
                 {error}
               </p>
