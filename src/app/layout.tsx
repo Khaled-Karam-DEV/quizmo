@@ -17,7 +17,7 @@ export const viewport: Viewport = {
   themeColor: "#FAF0CA",
 };
 
-const siteUrl = "https://quizmo-seven.vercel.app";
+const siteUrl = "https://playquizmo.vercel.app";
 const siteTitle = "Quizmo — Live Quiz Game";
 const siteDescription =
   "Host a quiz on the big screen. Players join on their phones with a 6-digit PIN.";

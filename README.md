@@ -2,7 +2,7 @@
 
 A real-time multiplayer live quiz app built for rooms and remote calls. A host puts questions on the big screen, players join from their phones with a 6-digit PIN and a name (no login wall), and every round stays synced in real time.
 
-**[Live Demo → quizmo-seven.vercel.app](https://quizmo-seven.vercel.app)**
+**[Live Demo → playquizmo.vercel.app](https://playquizmo.vercel.app)**
 
 ---
 
