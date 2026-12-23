@@ -8,6 +8,7 @@ import { SampleQuestionPanel } from "@/components/sample-question-panel";
 import { StageHeader } from "@/components/stage-header";
 import {
   createRoom,
+  deleteCustomQuiz,
   getRoomBundleByPin,
   launchInstantDemoRoom,
   listQuizzesWithCounts,
@@ -31,6 +32,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [demoLaunching, setDemoLaunching] = useState(false);
   const [hostingQuizId, setHostingQuizId] = useState<string | null>(null);
+  const [deletingQuizId, setDeletingQuizId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!supabaseReady) return;
@@ -63,6 +65,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
     const resetBusy = () => {
       setDemoLaunching(false);
       setHostingQuizId(null);
+      setDeletingQuizId(null);
       setCheckingPin(false);
     };
     window.addEventListener("pageshow", resetBusy);
@@ -108,6 +111,20 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
     }
   }
 
+  async function handleDeleteQuiz(quizId: string) {
+    if (!supabaseReady || deletingQuizId) return;
+    setActionError(null);
+    setDeletingQuizId(quizId);
+    try {
+      await deleteCustomQuiz(quizId);
+      setQuizzes((prev) => prev.filter((quiz) => quiz.id !== quizId));
+    } catch {
+      setActionError("Could not delete that quiz right now. Try again.");
+    } finally {
+      setDeletingQuizId(null);
+    }
+  }
+
   async function handleJoinSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const digits = normalizePin(pinInput);
@@ -142,7 +159,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
     }
   }
 
-  const busy = demoLaunching || hostingQuizId !== null;
+  const busy = demoLaunching || hostingQuizId !== null || deletingQuizId !== null;
 
   return (
     <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
@@ -308,14 +325,28 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={busy || quiz.questionCount === 0}
-                        onClick={() => handleHostQuiz(quiz.id)}
-                        className="inline-flex min-h-12 shrink-0 cursor-pointer items-center justify-center rounded-[6px] bg-ink px-6 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {isHosting ? "Starting..." : "Host"}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-3">
+                        {!quiz.is_demo ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleDeleteQuiz(quiz.id)}
+                            aria-label={`Delete ${quiz.title}`}
+                            className="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-[6px] border-2 border-ink/25 bg-surface px-4 text-base font-bold text-ink transition-colors hover:border-red hover:bg-red hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {deletingQuizId === quiz.id ? "Deleting..." : "Delete"}
+                          </button>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          disabled={busy || quiz.questionCount === 0}
+                          onClick={() => handleHostQuiz(quiz.id)}
+                          className="inline-flex min-h-12 shrink-0 cursor-pointer items-center justify-center rounded-[6px] bg-ink px-6 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isHosting ? "Starting..." : "Host"}
+                        </button>
+                      </div>
                     </li>
                   );
                 })}

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Check } from "lucide-react";
+import { AlertCircle, Check, GripVertical } from "lucide-react";
 import { StageHeader } from "@/components/stage-header";
 import { createQuizWithQuestions, createRoom } from "@/lib/quizmo/api";
 import type { ChoiceTuple } from "@/lib/supabase/types";
@@ -45,6 +45,8 @@ export function QuizBuilder() {
     },
   ]);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingMode, setSavingMode] = useState<"save" | "launch" | null>(null);
   const [savedQuiz, setSavedQuiz] = useState<{ id: string; title: string } | null>(
@@ -81,16 +83,31 @@ export function QuizBuilder() {
     if (savedQuiz) setSavedQuiz(null);
   }
 
-  function handleMoveQuestion(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= questions.length) return;
+  function handleReorderQuestion(fromIndex: number, toIndex: number) {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= questions.length ||
+      toIndex >= questions.length
+    ) {
+      return;
+    }
+
     setQuestions((prev) => {
       const copy = [...prev];
-      const [moved] = copy.splice(index, 1);
-      copy.splice(targetIndex, 0, moved);
+      const [moved] = copy.splice(fromIndex, 1);
+      copy.splice(toIndex, 0, moved);
       return copy;
     });
-    setActiveIndex(targetIndex);
+
+    setActiveIndex((current) => {
+      if (current === fromIndex) return toIndex;
+      if (fromIndex < current && toIndex >= current) return current - 1;
+      if (fromIndex > current && toIndex <= current) return current + 1;
+      return current;
+    });
+
     if (savedQuiz) setSavedQuiz(null);
   }
 
@@ -480,28 +497,87 @@ export function QuizBuilder() {
         <div className="grid flex-1 gap-6 lg:grid-cols-[280px_1fr] lg:items-start">
           {/* Question List */}
           <aside className="space-y-4 bg-surface p-5">
-            <div className="flex items-baseline justify-between border-b-2 border-ink/15 pb-3">
-              <h2 className="text-base font-bold text-ink">Questions</h2>
-              <span className="text-base font-bold text-ink/75 tabular-nums">
-                {questions.length}
-              </span>
+            <div className="border-b-2 border-ink/15 pb-3">
+              <div className="flex items-baseline justify-between">
+                <h2 className="text-base font-bold text-ink">Questions</h2>
+                <span className="text-base font-bold text-ink/75 tabular-nums">
+                  {questions.length}
+                </span>
+              </div>
+              {questions.length > 1 ? (
+                <p className="mt-1 text-sm text-ink/65">Drag to reorder</p>
+              ) : null}
             </div>
 
             <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-x-visible lg:pb-0">
               {questions.map((question, index) => {
                 const isActive = index === safeActiveIndex;
+                const isDragging = draggedIndex === index;
+                const isDropTarget =
+                  dragOverIndex === index &&
+                  draggedIndex !== null &&
+                  draggedIndex !== index;
                 const label = question.prompt.trim() || `Question ${index + 1}`;
+                const canDrag = questions.length > 1;
                 return (
                   <button
                     key={question.id}
                     type="button"
+                    draggable={canDrag}
                     onClick={() => setActiveIndex(index)}
-                    className={`flex min-h-12 min-w-[180px] shrink-0 cursor-pointer items-center justify-between gap-3 rounded-[6px] px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue lg:min-w-0 ${
+                    onDragStart={(event) => {
+                      if (!canDrag) return;
+                      setDraggedIndex(index);
+                      setDragOverIndex(index);
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", String(index));
+                    }}
+                    onDragOver={(event) => {
+                      if (!canDrag) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                    }}
+                    onDragEnter={() => {
+                      if (!canDrag) return;
+                      setDragOverIndex(index);
+                    }}
+                    onDrop={(event) => {
+                      if (!canDrag) return;
+                      event.preventDefault();
+                      const raw = event.dataTransfer.getData("text/plain");
+                      const parsed = Number.parseInt(raw, 10);
+                      const from =
+                        draggedIndex !== null
+                          ? draggedIndex
+                          : Number.isInteger(parsed)
+                            ? parsed
+                            : -1;
+                      if (from !== -1) {
+                        handleReorderQuestion(from, index);
+                      }
+                      setDraggedIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    className={`flex min-h-12 min-w-[180px] shrink-0 items-center justify-between gap-2.5 rounded-[6px] px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue lg:min-w-0 ${
+                      canDrag ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+                    } ${
                       isActive
                         ? "bg-blue text-surface"
                         : "bg-bg/35 text-ink hover:bg-bg/70"
+                    } ${isDragging ? "opacity-55" : ""} ${
+                      isDropTarget ? "ring-2 ring-ink ring-offset-2" : ""
                     }`}
                   >
+                    {canDrag ? (
+                      <GripVertical
+                        className="h-5 w-5 shrink-0 opacity-65"
+                        aria-hidden="true"
+                      />
+                    ) : null}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-base font-bold">
                         {label}
@@ -542,25 +618,9 @@ export function QuizBuilder() {
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    disabled={safeActiveIndex === 0}
-                    onClick={() => handleMoveQuestion(safeActiveIndex, -1)}
-                    className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Move up
-                  </button>
-                  <button
-                    type="button"
-                    disabled={safeActiveIndex === questions.length - 1}
-                    onClick={() => handleMoveQuestion(safeActiveIndex, 1)}
-                    className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Move down
-                  </button>
-                  <button
-                    type="button"
                     disabled={questions.length <= 1}
                     onClick={() => handleDeleteQuestion(safeActiveIndex)}
-                    className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-40"
+                    className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink/25 bg-surface px-4 text-base font-bold text-ink transition-colors hover:border-red hover:bg-red hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Delete
                   </button>

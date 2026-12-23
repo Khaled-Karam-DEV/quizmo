@@ -102,6 +102,11 @@ create policy "quizzes_insert_public"
   on public.quizzes for insert to anon, authenticated
   with check (is_demo = false);
 
+drop policy if exists "quizzes_delete_public" on public.quizzes;
+create policy "quizzes_delete_public"
+  on public.quizzes for delete to anon, authenticated
+  using (is_demo = false);
+
 -- Questions policies
 drop policy if exists "questions_select_public" on public.questions;
 create policy "questions_select_public"

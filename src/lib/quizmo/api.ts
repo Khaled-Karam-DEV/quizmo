@@ -127,6 +127,22 @@ export async function createQuizWithQuestions(
 }
 
 /**
+ * Deletes a user-created quiz (`is_demo = false`). Sample quizzes are protected both here and by RLS.
+ */
+export async function deleteCustomQuiz(quizId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase
+    .from("quizzes")
+    .delete()
+    .eq("id", quizId)
+    .eq("is_demo", false);
+
+  if (error) {
+    throw new Error(error.message ?? "Could not delete quiz.");
+  }
+}
+
+/**
  * Creates a live room in `lobby` status with a unique 6-digit PIN.
  * Retries up to 5 times if Postgres returns a unique violation (23505).
  */
