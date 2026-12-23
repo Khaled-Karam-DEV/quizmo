@@ -27,7 +27,7 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
   const router = useRouter();
   const [pin, setPin] = useState(initialPin);
   const [nickname, setNickname] = useState("");
-  const [avatar, setAvatar] = useState<AvatarId>("ring");
+  const [avatar, setAvatar] = useState<AvatarId>("ink");
   const [teamMode, setTeamMode] = useState(false);
   const [preferredTeam, setPreferredTeam] = useState<TeamId | "auto">("auto");
   const [error, setError] = useState<string | null>(null);
@@ -189,7 +189,7 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
 
             <fieldset className="space-y-2">
               <legend className="text-base font-bold text-ink">
-                Pick a mark
+                Pick a badge color
               </legend>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {AVATAR_OPTIONS.map((option) => {
@@ -207,7 +207,11 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
                           : "border-ink/20 bg-surface hover:border-ink"
                       }`}
                     >
-                      <PlayerAvatar avatar={option.id} size="md" />
+                      <PlayerAvatar
+                        nickname={nickname.trim() || "ME"}
+                        avatar={option.id}
+                        size="md"
+                      />
                     </button>
                   );
                 })}

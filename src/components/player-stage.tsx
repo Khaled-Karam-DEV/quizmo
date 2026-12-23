@@ -624,7 +624,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                     {isConnected ? "You're in" : "Connecting..."}
                   </p>
                   <div className="mt-3 flex items-center gap-3">
-                    <PlayerAvatar avatar={session.avatar} size="lg" />
+                    <PlayerAvatar nickname={session.nickname} avatar={session.avatar} size="lg" />
                     <div className="min-w-0">
                       <h1 className="font-expanded text-3xl leading-tight text-ink break-words">
                         {session.nickname}
@@ -670,7 +670,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                           className="flex items-center justify-between gap-3 py-3"
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
-                            <PlayerAvatar avatar={player.avatar} size="sm" />
+                            <PlayerAvatar nickname={player.nickname} avatar={player.avatar} size="sm" />
                             <span className="truncate text-base font-bold text-ink">
                               {player.nickname}
                             </span>

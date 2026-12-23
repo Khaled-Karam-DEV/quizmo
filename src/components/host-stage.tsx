@@ -1347,7 +1347,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                             className="flex items-center justify-between gap-3 border-b-2 border-ink/15 py-3"
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-3">
-                              <PlayerAvatar avatar={player.avatar} size="md" />
+                              <PlayerAvatar nickname={player.nickname} avatar={player.avatar} size="md" />
                               <div className="min-w-0 flex-1">
                                 <span className="block truncate text-lg font-bold text-ink">
                                   {player.nickname}
