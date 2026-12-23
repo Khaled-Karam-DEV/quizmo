@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 const GEMINI_ENDPOINT =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 
 const ALLOWED_COUNTS = new Set([3, 5, 8]);
 const TIMER_PRESETS = [10, 15, 20, 30, 45, 60] as const;
