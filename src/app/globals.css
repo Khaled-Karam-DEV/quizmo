@@ -40,6 +40,7 @@
   --font-display: var(--font-instrument-sans), "Instrument Sans", sans-serif;
   --font-sans: var(--font-ibm-plex-sans), "IBM Plex Sans", sans-serif;
   --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", monospace;
+  --font-archivo-black: var(--font-archivo-black), "Archivo Black", sans-serif;
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);

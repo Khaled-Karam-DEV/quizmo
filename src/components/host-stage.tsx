@@ -773,8 +773,11 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                 <div className="flex flex-wrap items-end justify-between gap-4">
                   <div className="space-y-1">
                     <p className="font-mono text-xs text-ink-muted tabular-nums">
-                      {totalQuestions}{" "}
-                      {totalQuestions === 1 ? "question" : "questions"} · Host lobby
+                      <span className="font-archivo-black">
+                        {totalQuestions}{" "}
+                        {totalQuestions === 1 ? "question" : "questions"}
+                      </span>{" "}
+                      · Host lobby
                     </p>
                     <h1 className="font-display text-[clamp(1.5rem,3vw,2.25rem)] font-semibold tracking-tight text-ink-primary">
                       {bundle.quiz.title}

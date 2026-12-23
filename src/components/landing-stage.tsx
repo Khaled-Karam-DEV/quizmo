@@ -308,7 +308,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                     </div>
 
                     <div className="flex items-center justify-between gap-3 border-t border-hairline pt-4">
-                      <span className="font-mono text-xs text-ink-muted tabular-nums">
+                      <span className="font-archivo-black text-xs text-ink-muted tabular-nums">
                         {quiz.questionCount}{" "}
                         {quiz.questionCount === 1 ? "question" : "questions"}
                       </span>
