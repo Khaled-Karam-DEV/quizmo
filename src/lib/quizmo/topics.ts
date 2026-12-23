@@ -17,7 +17,7 @@ export const FEATURED_QUIZ_CARDS: readonly FeaturedQuizCard[] = [
   {
     id: "hire-khaled",
     title: "Why hire Khaled?",
-    subtitle: "5 funny, honest questions about working with Khaled.",
+    subtitle: "A quick look at how Khaled scopes, builds, and ships real products.",
     coverSrc: "/covers/hire-khaled.jpg",
     coverAlt: "Flat editorial illustration of a designer laptop, phone, mug, and stopwatch ring",
     mode: "fixed-demo",
