@@ -1,7 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --color-bg: #FFD23F;
+  --color-bg-start: #FAF0CA;
+  --color-bg-mid: #F6D8AE;
+  --color-bg-end: #F2B8A2;
+  --bg-page: linear-gradient(
+    135deg,
+    var(--color-bg-start) 0%,
+    var(--color-bg-mid) 52%,
+    var(--color-bg-end) 100%
+  );
+  --color-bg: var(--color-bg-mid);
   --color-ink: #1B1B1F;
   --color-surface: #FFFFFF;
   --color-red: #D6331C;
@@ -11,6 +20,9 @@
 
 @theme inline {
   --color-bg: var(--color-bg);
+  --color-bg-start: var(--color-bg-start);
+  --color-bg-mid: var(--color-bg-mid);
+  --color-bg-end: var(--color-bg-end);
   --color-ink: var(--color-ink);
   --color-surface: var(--color-surface);
   --color-red: var(--color-red);
@@ -19,9 +31,14 @@
   --radius-control: var(--radius-control);
 }
 
-html,
+html {
+  background-color: var(--color-bg-start);
+  color: var(--color-ink);
+}
+
 body {
-  background-color: var(--color-bg);
+  background: var(--bg-page);
+  background-attachment: fixed;
   color: var(--color-ink);
 }
 

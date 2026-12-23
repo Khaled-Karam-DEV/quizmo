@@ -107,7 +107,6 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const [answeredIds, setAnsweredIds] = useState<Set<string>>(() => new Set());
   const [revealPayload, setRevealPayload] = useState<RevealResultsPayload | null>(null);
   const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>([]);
-  const [channelStatus, setChannelStatus] = useState<string>("CONNECTING");
   const [loading, setLoading] = useState(isValidPin);
   const [error, setError] = useState<string | null>(
     isValidPin ? null : "That PIN must be 6 digits."
@@ -261,9 +260,6 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       },
       onPresenceSync: (online) => {
         setPresencePlayers(online);
-      },
-      onStatusChange: (status) => {
-        setChannelStatus(status);
       },
     });
 
@@ -669,28 +665,18 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
   const joinUrl = bundle && origin ? `${origin}/join?pin=${bundle.room.pin}` : "";
   const shortJoinPath = bundle ? `/join?pin=${bundle.room.pin}` : "";
-  const isSubscribed = channelStatus === "SUBSCRIBED";
   const isLastQuestion = currentQuestionIndex >= totalQuestions - 1;
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
       <StageHeader
         maxWidthClass="max-w-6xl"
         rightSlot={
-          <>
-            {bundle && phase !== "lobby" ? (
-              <span className="hidden text-base font-bold text-ink tabular-nums sm:inline">
-                PIN {formatPin(bundle.room.pin)}
-              </span>
-            ) : null}
-            <span
-              className={`text-base font-bold ${
-                isSubscribed ? "text-red" : "text-ink/70"
-              }`}
-            >
-              {isSubscribed ? "Live" : "Connecting"}
+          bundle && phase !== "lobby" ? (
+            <span className="text-base font-bold text-ink tabular-nums">
+              PIN {formatPin(bundle.room.pin)}
             </span>
-          </>
+          ) : undefined
         }
       />
 
@@ -747,7 +733,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       <button
                         type="button"
                         onClick={() => handleCopy("pin")}
-                        className="min-h-12 cursor-pointer rounded-[6px] bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                        className="min-h-12 cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                       >
                         {copiedField === "pin" ? "PIN copied" : "Copy PIN"}
                       </button>
@@ -755,7 +741,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       <button
                         type="button"
                         onClick={() => handleCopy("link")}
-                        className="min-h-12 cursor-pointer rounded-[6px] border-2 border-ink bg-bg px-5 text-base font-bold text-ink transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                        className="min-h-12 cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                       >
                         {copiedField === "link" ? "Link copied" : "Copy join link"}
                       </button>
@@ -797,7 +783,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                         type="button"
                         onClick={handleAddBots}
                         disabled={busyAction !== null}
-                        className="cursor-pointer text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                        className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {busyAction === "bots" ? "Adding..." : "Add 4 bot players"}
                       </button>
@@ -840,7 +826,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                   <div className="flex flex-col justify-between gap-4 border-t-2 border-ink/15 pt-6 sm:flex-row sm:items-center">
                     <Link
                       href="/"
-                      className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                      className="inline-flex min-h-11 items-center justify-center rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                     >
                       Leave lobby
                     </Link>
@@ -1009,7 +995,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-2">
                   <Link
                     href="/"
-                    className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                    className="inline-flex min-h-12 items-center justify-center rounded-[6px] border-2 border-ink bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                   >
                     Back to home
                   </Link>

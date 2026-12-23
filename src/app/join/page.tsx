@@ -20,7 +20,7 @@ async function JoinPageContent({ searchParams }: JoinPageProps) {
 
 function JoinPageFallback() {
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
       <StageHeader maxWidthClass="max-w-lg" />
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-8">
         <div className="h-80 bg-surface" />

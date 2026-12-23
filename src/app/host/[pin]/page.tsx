@@ -22,7 +22,7 @@ async function HostPageContent({ params, searchParams }: HostPageProps) {
 
 function HostPageFallback() {
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
       <StageHeader maxWidthClass="max-w-6xl" />
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-6 sm:px-8">
         <div className="h-56 bg-surface" />

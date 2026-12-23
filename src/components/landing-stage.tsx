@@ -145,12 +145,12 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
   const busy = demoLaunching || hostingQuizId !== null;
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
       <StageHeader
         rightSlot={
           <Link
             href="/builder"
-            className="text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+            className="inline-flex min-h-11 items-center justify-center rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
           >
             Create a quiz
           </Link>
@@ -244,7 +244,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                   type="button"
                   onClick={handleStartDemo}
                   disabled={busy}
-                  className="cursor-pointer text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-[6px] border-2 border-ink bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {demoLaunching ? "Starting demo..." : "Try a demo game"}
                 </button>
@@ -303,7 +303,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                             {quiz.title}
                           </h3>
                           {quiz.is_demo ? (
-                            <span className="text-base font-semibold text-blue">
+                            <span className="inline-flex items-center rounded-[6px] border-2 border-ink/20 bg-bg/50 px-2.5 py-0.5 text-sm font-bold text-ink">
                               Sample
                             </span>
                           ) : null}

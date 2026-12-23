@@ -20,7 +20,7 @@ async function PlayPageContent({ params }: PlayPageProps) {
 
 function PlayPageFallback() {
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
       <StageHeader maxWidthClass="max-w-lg" />
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-6">
         <div className="h-64 bg-surface" />

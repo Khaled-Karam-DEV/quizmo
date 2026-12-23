@@ -14,7 +14,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#FFD23F",
+  themeColor: "#FAF0CA",
 };
 
 const siteUrl = "https://quizmo-seven.vercel.app";
@@ -50,7 +50,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={archivo.variable}>
-      <body className="min-h-[100dvh] bg-bg font-sans text-base text-ink antialiased selection:bg-ink selection:text-bg">
+      <body className="min-h-[100dvh] font-sans text-base text-ink antialiased selection:bg-ink selection:text-bg">
         {children}
       </body>
     </html>

@@ -371,7 +371,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
   const inputDisabled = isLocked || submittingChoice || countdown.isExpired;
 
   return (
-    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-bg text-ink">
+    <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
       <StageHeader
         maxWidthClass="max-w-lg"
         rightSlot={
@@ -648,6 +648,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   topThree={podiumPayload.topThree}
                   allEntries={podiumPayload.allEntries}
                   highlightPlayerId={session.playerId}
+                  compact
                 />
 
                 <div className="mt-auto flex flex-col gap-3">
@@ -659,7 +660,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   </Link>
                   <Link
                     href="/"
-                    className="inline-flex min-h-12 w-full items-center justify-center text-base font-bold text-blue underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-[6px] border-2 border-ink bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                   >
                     Back to home
                   </Link>

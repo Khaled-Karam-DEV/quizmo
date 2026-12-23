@@ -12,7 +12,7 @@ export function StageHeader({
   maxWidthClass = "max-w-6xl",
 }: StageHeaderProps) {
   return (
-    <header className="w-full bg-bg">
+    <header className="w-full bg-transparent">
       <div
         className={`mx-auto flex w-full ${maxWidthClass} items-center justify-between gap-4 px-5 py-4 sm:px-8 sm:py-5`}
       >

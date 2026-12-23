@@ -69,12 +69,8 @@ export function CountdownRing({
     );
   }
 
-  // Elapsed angle moves clockwise from 12 o'clock (-90deg in SVG coordinates).
-  const elapsed = 1 - clamped;
-  const angleRad = (elapsed * 360 - 90) * (Math.PI / 180);
-  const cos = Math.cos(angleRad);
-  const sin = Math.sin(angleRad);
-
+  // Keep the clock hand/tick locked directly onto the moving tip of the red arc.
+  const tipAngleDeg = clamped * 360;
   const handStart = label ? RADIUS - 2 : 0;
   const handEnd = label ? RADIUS + 7 : RADIUS - 6;
 
@@ -110,15 +106,23 @@ export function CountdownRing({
           transform={`rotate(-90 ${CENTER} ${CENTER})`}
           className="transition-[stroke-dashoffset] duration-100 ease-linear"
         />
-        <line
-          x1={CENTER + cos * handStart}
-          y1={CENTER + sin * handStart}
-          x2={CENTER + cos * handEnd}
-          y2={CENTER + sin * handEnd}
-          stroke="var(--color-red)"
-          strokeWidth={Math.max(4, strokeWidth - 2)}
-          strokeLinecap="butt"
-        />
+        <g
+          className="transition-transform duration-100 ease-linear"
+          style={{
+            transform: `rotate(${tipAngleDeg}deg)`,
+            transformOrigin: `${CENTER}px ${CENTER}px`,
+          }}
+        >
+          <line
+            x1={CENTER}
+            y1={CENTER - handStart}
+            x2={CENTER}
+            y2={CENTER - handEnd}
+            stroke="var(--color-red)"
+            strokeWidth={Math.max(4, strokeWidth - 2)}
+            strokeLinecap="butt"
+          />
+        </g>
         {!label ? (
           <circle cx={CENTER} cy={CENTER} r={4} fill="var(--color-ink)" />
         ) : null}
