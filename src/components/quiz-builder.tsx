@@ -1,11 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, Check, GripVertical } from "lucide-react";
 import { StageHeader } from "@/components/stage-header";
-import { createQuizWithQuestions, createRoom } from "@/lib/quizmo/api";
+import {
+  createQuizWithQuestions,
+  createRoom,
+  getQuizWithQuestions,
+  updateQuizWithQuestions,
+} from "@/lib/quizmo/api";
+import {
+  DIFFICULTY_OPTIONS,
+  type QuizDifficulty,
+} from "@/lib/quizmo/topics";
 import type { ChoiceTuple } from "@/lib/supabase/types";
 
 interface DraftQuestion {
@@ -14,6 +23,7 @@ interface DraftQuestion {
   choices: ChoiceTuple;
   correctIndex: number;
   timerSec: number;
+  pointsMultiplier: 1 | 2;
 }
 
 const CHOICE_LABELS = ["A", "B", "C", "D"] as const;
@@ -28,11 +38,15 @@ function createEmptyQuestion(): DraftQuestion {
     choices: ["", "", "", ""],
     correctIndex: 0,
     timerSec: 20,
+    pointsMultiplier: 1,
   };
 }
 
 export function QuizBuilder() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get("edit")?.trim() || null;
+
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [questions, setQuestions] = useState<DraftQuestion[]>(() => [
@@ -42,11 +56,13 @@ export function QuizBuilder() {
       choices: ["", "", "", ""],
       correctIndex: 0,
       timerSec: 20,
+      pointsMultiplier: 1,
     },
   ]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState(Boolean(editId));
   const [error, setError] = useState<string | null>(null);
   const [savingMode, setSavingMode] = useState<"save" | "launch" | null>(null);
   const [savedQuiz, setSavedQuiz] = useState<{ id: string; title: string } | null>(
@@ -56,12 +72,63 @@ export function QuizBuilder() {
 
   const [topic, setTopic] = useState("");
   const [generateCount, setGenerateCount] = useState<number>(5);
+  const [generateDifficulty, setGenerateDifficulty] =
+    useState<QuizDifficulty>("medium");
+  const [includeTrueFalse, setIncludeTrueFalse] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!editId) return;
+    let active = true;
+
+    getQuizWithQuestions(editId)
+      .then((result) => {
+        if (!active) return;
+        if (!result) {
+          setError("Could not find that quiz to edit.");
+          return;
+        }
+        if (result.quiz.is_demo) {
+          setError("Featured sample quizzes cannot be edited.");
+          return;
+        }
+        setTitle(result.quiz.title);
+        setDescription(result.quiz.description ?? "");
+        if (result.questions.length > 0) {
+          setQuestions(
+            result.questions.map((q) => ({
+              id: q.id,
+              prompt: q.prompt,
+              choices: q.choices.length === 2 ? [q.choices[0], q.choices[1]] : [...q.choices.slice(0, 4)],
+              correctIndex: Math.min(q.correct_index, q.choices.length - 1),
+              timerSec: q.timer_sec,
+              pointsMultiplier: q.points_multiplier === 2 ? 2 : 1,
+            }))
+          );
+        }
+        setActiveIndex(0);
+      })
+      .catch(() => {
+        if (active) {
+          setError("Could not load that quiz right now. Try again.");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoadingEdit(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [editId]);
+
   const safeActiveIndex = Math.min(activeIndex, Math.max(0, questions.length - 1));
   const activeQuestion = questions[safeActiveIndex];
+  const isTrueFalse = activeQuestion?.choices.length === 2;
 
   function updateActiveQuestion(updater: (current: DraftQuestion) => DraftQuestion) {
     setQuestions((prev) =>
@@ -70,6 +137,25 @@ export function QuizBuilder() {
       )
     );
     if (savedQuiz) setSavedQuiz(null);
+  }
+
+  function handleFormatChange(format: "mc" | "tf") {
+    updateActiveQuestion((current) => {
+      if (format === "tf") {
+        if (current.choices.length === 2) return current;
+        return {
+          ...current,
+          choices: ["True", "False"],
+          correctIndex: current.correctIndex === 1 ? 1 : 0,
+        };
+      }
+      if (current.choices.length === 4) return current;
+      return {
+        ...current,
+        choices: ["", "", "", ""],
+        correctIndex: 0,
+      };
+    });
   }
 
   function handleAddQuestion() {
@@ -151,17 +237,22 @@ export function QuizBuilder() {
     setError(null);
     setSavingMode(mode);
 
+    const payload = {
+      title,
+      description,
+      questions: questions.map((q) => ({
+        prompt: q.prompt,
+        choices: q.choices,
+        correctIndex: q.correctIndex,
+        timerSec: q.timerSec,
+        pointsMultiplier: q.pointsMultiplier,
+      })),
+    };
+
     try {
-      const { quiz } = await createQuizWithQuestions({
-        title,
-        description,
-        questions: questions.map((q) => ({
-          prompt: q.prompt,
-          choices: q.choices,
-          correctIndex: q.correctIndex,
-          timerSec: q.timerSec,
-        })),
-      });
+      const { quiz } = editId
+        ? await updateQuizWithQuestions(editId, payload)
+        : await createQuizWithQuestions(payload);
 
       if (mode === "launch") {
         const room = await createRoom(quiz.id);
@@ -207,7 +298,12 @@ export function QuizBuilder() {
       const response = await fetch("/api/generate-quiz", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic: trimmed, count: generateCount }),
+        body: JSON.stringify({
+          topic: trimmed,
+          count: generateCount,
+          difficulty: generateDifficulty,
+          includeTrueFalse,
+        }),
       });
 
       const data = (await response.json()) as {
@@ -218,6 +314,7 @@ export function QuizBuilder() {
           choices: ChoiceTuple;
           correctIndex: number;
           timerSec: number;
+          pointsMultiplier?: number;
         }>;
         error?: string;
       };
@@ -238,6 +335,7 @@ export function QuizBuilder() {
           choices: question.choices,
           correctIndex: question.correctIndex,
           timerSec: question.timerSec,
+          pointsMultiplier: question.pointsMultiplier === 2 ? 2 : 1,
         }))
       );
       setActiveIndex(0);
@@ -254,7 +352,7 @@ export function QuizBuilder() {
     }
   }
 
-  const busy = savingMode !== null || launchingSaved || generating;
+  const busy = savingMode !== null || launchingSaved || generating || loadingEdit;
 
   return (
     <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
@@ -273,7 +371,7 @@ export function QuizBuilder() {
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 pt-4 pb-12 sm:px-8 sm:pt-6">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <h1 className="font-expanded text-3xl leading-tight text-ink sm:text-4xl">
-            Create a quiz
+            {editId ? "Edit quiz" : "Create a quiz"}
           </h1>
 
           <div className="flex flex-wrap gap-3">
@@ -283,7 +381,11 @@ export function QuizBuilder() {
               onClick={() => handlePersist("save")}
               className="min-h-12 cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {savingMode === "save" ? "Saving..." : "Save quiz"}
+              {savingMode === "save"
+                ? "Saving..."
+                : editId
+                  ? "Save changes"
+                  : "Save quiz"}
             </button>
 
             <button
@@ -308,7 +410,7 @@ export function QuizBuilder() {
             </p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-[1fr_auto_auto] md:items-end">
+          <div className="grid gap-4 lg:grid-cols-[1fr_auto_auto] lg:items-end">
             <div className="space-y-2">
               <label
                 htmlFor="ai-topic"
@@ -368,6 +470,45 @@ export function QuizBuilder() {
               className="min-h-12 cursor-pointer rounded-[6px] bg-ink px-5 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
             >
               {generating ? "Generating..." : "Generate quiz"}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <fieldset className="flex flex-wrap items-center gap-2">
+              <legend className="mr-1 text-base font-bold text-ink">
+                Difficulty
+              </legend>
+              {DIFFICULTY_OPTIONS.map((option) => {
+                const selected = generateDifficulty === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setGenerateDifficulty(option.id)}
+                    className={`min-h-10 cursor-pointer rounded-[6px] border-2 px-3 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                      selected
+                        ? "border-blue bg-blue text-surface"
+                        : "border-ink/25 bg-surface text-ink hover:border-ink"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </fieldset>
+
+            <button
+              type="button"
+              aria-pressed={includeTrueFalse}
+              onClick={() => setIncludeTrueFalse((prev) => !prev)}
+              className={`min-h-10 cursor-pointer rounded-[6px] border-2 px-3.5 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                includeTrueFalse
+                  ? "border-ink bg-ink text-surface"
+                  : "border-ink/25 bg-surface text-ink hover:border-ink"
+              }`}
+            >
+              True / False mix: {includeTrueFalse ? "On" : "Off"}
             </button>
           </div>
 
@@ -496,7 +637,7 @@ export function QuizBuilder() {
         {/* Question List + Editor */}
         <div className="grid flex-1 gap-6 lg:grid-cols-[280px_1fr] lg:items-start">
           {/* Question List */}
-          <aside className="space-y-4 bg-surface p-5">
+          <aside className="min-w-0 space-y-4 bg-surface p-5">
             <div className="border-b-2 border-ink/15 pb-3">
               <div className="flex items-baseline justify-between">
                 <h2 className="text-base font-bold text-ink">Questions</h2>
@@ -519,6 +660,11 @@ export function QuizBuilder() {
                   draggedIndex !== index;
                 const label = question.prompt.trim() || `Question ${index + 1}`;
                 const canDrag = questions.length > 1;
+                const metaParts = [
+                  `${question.timerSec}s`,
+                  ...(question.choices.length === 2 ? ["T/F"] : []),
+                  ...(question.pointsMultiplier === 2 ? ["2×"] : []),
+                ];
                 return (
                   <button
                     key={question.id}
@@ -587,7 +733,7 @@ export function QuizBuilder() {
                           isActive ? "text-surface/85" : "text-ink/70"
                         }`}
                       >
-                        {question.timerSec}s
+                        {metaParts.join(" · ")}
                       </span>
                     </span>
                     <span className="font-expanded shrink-0 text-base tabular-nums">
@@ -609,7 +755,7 @@ export function QuizBuilder() {
 
           {/* Active Question Editor */}
           {activeQuestion ? (
-            <section className="space-y-6 bg-surface p-6 sm:p-8">
+            <section className="min-w-0 space-y-6 bg-surface p-6 sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink/15 pb-4">
                 <h2 className="font-expanded text-2xl text-ink tabular-nums">
                   Question {safeActiveIndex + 1}
@@ -653,6 +799,83 @@ export function QuizBuilder() {
                 />
               </div>
 
+              {/* Format & Points */}
+              <div className="grid gap-5 sm:grid-cols-2">
+                <fieldset className="space-y-2.5">
+                  <legend className="text-base font-bold text-ink">
+                    Format
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={!isTrueFalse}
+                      onClick={() => handleFormatChange("mc")}
+                      className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                        !isTrueFalse
+                          ? "border-blue bg-blue text-surface"
+                          : "border-ink/25 bg-surface text-ink hover:border-ink"
+                      }`}
+                    >
+                      4 choices
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={isTrueFalse}
+                      onClick={() => handleFormatChange("tf")}
+                      className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                        isTrueFalse
+                          ? "border-blue bg-blue text-surface"
+                          : "border-ink/25 bg-surface text-ink hover:border-ink"
+                      }`}
+                    >
+                      True / False
+                    </button>
+                  </div>
+                </fieldset>
+
+                <fieldset className="space-y-2.5">
+                  <legend className="text-base font-bold text-ink">
+                    Points
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={activeQuestion.pointsMultiplier === 1}
+                      onClick={() =>
+                        updateActiveQuestion((current) => ({
+                          ...current,
+                          pointsMultiplier: 1,
+                        }))
+                      }
+                      className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                        activeQuestion.pointsMultiplier === 1
+                          ? "border-blue bg-blue text-surface"
+                          : "border-ink/25 bg-surface text-ink hover:border-ink"
+                      }`}
+                    >
+                      1× normal
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeQuestion.pointsMultiplier === 2}
+                      onClick={() =>
+                        updateActiveQuestion((current) => ({
+                          ...current,
+                          pointsMultiplier: 2,
+                        }))
+                      }
+                      className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                        activeQuestion.pointsMultiplier === 2
+                          ? "border-ink bg-ink text-surface"
+                          : "border-ink/25 bg-surface text-ink hover:border-ink"
+                      }`}
+                    >
+                      2× double
+                    </button>
+                  </div>
+                </fieldset>
+              </div>
+
               {/* Time limit */}
               <fieldset className="space-y-3">
                 <legend className="text-base font-bold text-ink">
@@ -692,7 +915,8 @@ export function QuizBuilder() {
                 </legend>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  {CHOICE_LABELS.map((letter, choiceIndex) => {
+                  {activeQuestion.choices.map((choiceText, choiceIndex) => {
+                    const letter = CHOICE_LABELS[choiceIndex] ?? String(choiceIndex + 1);
                     const isCorrect = activeQuestion.correctIndex === choiceIndex;
                     const inputId = `choice-input-${choiceIndex}`;
                     return (
@@ -737,11 +961,11 @@ export function QuizBuilder() {
                           id={inputId}
                           type="text"
                           maxLength={120}
-                          value={activeQuestion.choices[choiceIndex]}
+                          value={choiceText}
                           onChange={(event) => {
                             const value = event.target.value;
                             updateActiveQuestion((current) => {
-                              const nextChoices = [...current.choices] as ChoiceTuple;
+                              const nextChoices = [...current.choices];
                               nextChoices[choiceIndex] = value;
                               return { ...current, choices: nextChoices };
                             });

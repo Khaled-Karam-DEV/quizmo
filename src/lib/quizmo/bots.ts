@@ -1,18 +1,22 @@
+import type { AvatarId } from "./avatars";
+
 export interface DemoBotProfile {
   nickname: string;
+  avatar: AvatarId;
   accuracy: number;
   speedFactor: number;
 }
 
 export const DEMO_BOT_PROFILES: DemoBotProfile[] = [
-  { nickname: "Maya", accuracy: 0.82, speedFactor: 0.22 },
-  { nickname: "Tariq", accuracy: 0.74, speedFactor: 0.34 },
-  { nickname: "Nadia", accuracy: 0.68, speedFactor: 0.48 },
-  { nickname: "Devon", accuracy: 0.58, speedFactor: 0.62 },
+  { nickname: "Maya", avatar: "diamond", accuracy: 0.82, speedFactor: 0.22 },
+  { nickname: "Tariq", avatar: "hex", accuracy: 0.74, speedFactor: 0.34 },
+  { nickname: "Nadia", avatar: "star", accuracy: 0.68, speedFactor: 0.48 },
+  { nickname: "Devon", avatar: "triangle", accuracy: 0.58, speedFactor: 0.62 },
 ];
 
 const DEFAULT_BOT_PROFILE: DemoBotProfile = {
   nickname: "Bot",
+  avatar: "square",
   accuracy: 0.65,
   speedFactor: 0.45,
 };
@@ -31,15 +35,25 @@ export function getBotProfileByNickname(nickname: string): DemoBotProfile {
 
 /**
  * Picks the correct choice with probability `accuracy`, otherwise picks one of
- * the remaining 3 distractors uniformly.
+ * the remaining distractors uniformly (works for both 2-choice T/F and 4-choice).
  */
-export function pickBotChoice(correctIndex: number, accuracy: number): number {
-  const clampedCorrect = Math.min(3, Math.max(0, Math.round(correctIndex)));
+export function pickBotChoice(
+  correctIndex: number,
+  accuracy: number,
+  choiceCount: number = 4
+): number {
+  const safeCount = choiceCount === 2 ? 2 : 4;
+  const clampedCorrect = Math.min(
+    safeCount - 1,
+    Math.max(0, Math.round(correctIndex))
+  );
   if (Math.random() < accuracy) {
     return clampedCorrect;
   }
 
-  const distractors = [0, 1, 2, 3].filter((index) => index !== clampedCorrect);
+  const distractors = Array.from({ length: safeCount }, (_, idx) => idx).filter(
+    (index) => index !== clampedCorrect
+  );
   return distractors[Math.floor(Math.random() * distractors.length)] ?? 0;
 }
 

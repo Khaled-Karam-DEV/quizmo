@@ -7,7 +7,7 @@ const CHOICE_LABELS = ["A", "B", "C", "D"] as const;
 
 interface ResponseBarsProps {
   choices: ChoiceTuple;
-  counts: [number, number, number, number];
+  counts: number[];
   totalAnswers: number;
   correctIndex: number;
   selectedChoiceIndex?: number | null;
@@ -57,7 +57,7 @@ export function ResponseBars({
                         : "bg-bg text-ink"
                   }`}
                 >
-                  {CHOICE_LETTERS_SAFE[index]}
+                  {CHOICE_LABELS[index] ?? String(index + 1)}
                 </span>
                 <div className="min-w-0 space-y-1">
                   <p
@@ -102,5 +102,3 @@ export function ResponseBars({
     </ul>
   );
 }
-
-const CHOICE_LETTERS_SAFE = CHOICE_LABELS;

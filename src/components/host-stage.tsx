@@ -11,20 +11,25 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Lock, Pause, Play, Unlock, Volume2, VolumeX } from "lucide-react";
 import { CountdownRing } from "@/components/countdown-ring";
+import { PlayerAvatar } from "@/components/player-avatar";
+import { ReactionOverlay } from "@/components/reaction-overlay";
 import { StageHeader } from "@/components/stage-header";
 import { LeaderboardView } from "@/components/stage/leaderboard-view";
 import { PodiumView } from "@/components/stage/podium-view";
 import { ResponseBars } from "@/components/stage/response-bars";
 import {
+  createQuizWithQuestions,
   createRoom,
   getQuestionAnswers,
+  getRoomAnswers,
   getRoomBundleByPin,
   insertDemoBots,
   removePlayer,
   submitPlayerAnswer,
   updatePlayerScoreAndStreak,
+  updatePlayerTeam,
   updateRoomState,
   type RoomBundle,
 } from "@/lib/quizmo/api";
@@ -36,6 +41,26 @@ import {
 } from "@/lib/quizmo/bots";
 import { formatPin } from "@/lib/quizmo/session";
 import {
+  isSoundEnabled,
+  playSound,
+  setSoundEnabled,
+} from "@/lib/quizmo/sound";
+import {
+  computePodiumStats,
+  type PlayerRecap,
+  type PodiumHighlights,
+} from "@/lib/quizmo/stats";
+import {
+  assignBalancedTeams,
+  computeTeamStandings,
+  getTeamOption,
+  type TeamStanding,
+} from "@/lib/quizmo/teams";
+import {
+  encodeTopicRunDescription,
+  parseTopicRunDescription,
+} from "@/lib/quizmo/topics";
+import {
   calculateSpeedPoints,
   createRoomChannel,
   type RoomChannelHandle,
@@ -44,6 +69,7 @@ import type {
   LeaderboardEntry,
   PlayerRevealOutcome,
   PresencePlayer,
+  ReactionPayload,
   RevealResultsPayload,
 } from "@/lib/realtime/types";
 import { useCountdown } from "@/lib/realtime/use-countdown";
@@ -91,6 +117,8 @@ function buildSortedLeaderboard(
     streak: player.streak,
     rank: index + 1,
     isBot: player.is_bot,
+    avatar: player.avatar,
+    team: player.team,
   }));
 }
 
@@ -103,11 +131,22 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const [phase, setPhase] = useState<HostPhase>("lobby");
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [questionStartedAt, setQuestionStartedAt] = useState<string | null>(null);
+  const [pausedRemainingMs, setPausedRemainingMs] = useState<number | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const [presencePlayers, setPresencePlayers] = useState<PresencePlayer[]>([]);
   const [answeredIds, setAnsweredIds] = useState<Set<string>>(() => new Set());
   const [revealPayload, setRevealPayload] = useState<RevealResultsPayload | null>(null);
   const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>([]);
+  const [podiumHighlights, setPodiumHighlights] = useState<PodiumHighlights | undefined>(
+    undefined
+  );
+  const [teamStandings, setTeamStandings] = useState<TeamStanding[]>([]);
+  const [reactions, setReactions] = useState<ReactionPayload[]>([]);
+  const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [autoAdvance, setAutoAdvance] = useState(false);
+  const [autoAdvanceSec, setAutoAdvanceSec] = useState<number | null>(null);
+  const [isLocked, setIsLocked] = useState(false);
+  const [teamMode, setTeamMode] = useState(false);
   const [loading, setLoading] = useState(isValidPin);
   const [error, setError] = useState<string | null>(
     isValidPin ? null : "That PIN must be 6 digits."
@@ -122,12 +161,17 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const bundleRef = useRef<RoomBundle | null>(null);
   const phaseRef = useRef<HostPhase>("lobby");
   const questionIndexRef = useRef(0);
+  const pausedRef = useRef<number | null>(null);
   const revealingRef = useRef<string | null>(null);
   const botsSpawnedRef = useRef(false);
   const botTimeoutsRef = useRef<number[]>([]);
   const seenOnlineHumanIdsRef = useRef<Set<string>>(new Set());
   const disconnectTimersRef = useRef<Map<string, number>>(new Map());
+  const lastTickSecRef = useRef<number | null>(null);
   const lockAndRevealRef = useRef<() => Promise<void>>(async () => {});
+  const showLeaderboardRef = useRef<() => Promise<void>>(async () => {});
+  const showPodiumRef = useRef<() => Promise<void>>(async () => {});
+  const startQuestionRef = useRef<(idx: number) => Promise<void>>(async () => {});
 
   useEffect(() => {
     playersRef.current = players;
@@ -145,6 +189,10 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     questionIndexRef.current = currentQuestionIndex;
   }, [currentQuestionIndex]);
 
+  useEffect(() => {
+    pausedRef.current = pausedRemainingMs;
+  }, [pausedRemainingMs]);
+
   const clearBotTimers = useCallback(() => {
     for (const timerId of botTimeoutsRef.current) {
       window.clearTimeout(timerId);
@@ -158,6 +206,13 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       window.clearTimeout(timerId);
       disconnectTimersRef.current.delete(playerId);
     }
+  }, []);
+
+  const pushReaction = useCallback((payload: ReactionPayload) => {
+    setReactions((prev) => [...prev.slice(-4), payload]);
+    window.setTimeout(() => {
+      setReactions((prev) => prev.filter((item) => item.id !== payload.id));
+    }, 2600);
   }, []);
 
   const removePlayerFromState = useCallback(
@@ -201,8 +256,22 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const countdown = useCountdown(
     questionStartedAt,
     activeQuestion?.timer_sec ?? 20,
-    phase === "question" && Boolean(activeQuestion)
+    phase === "question" && Boolean(activeQuestion),
+    pausedRemainingMs
   );
+
+  // Subtle tick cue during the final 5 seconds
+  useEffect(() => {
+    if (phase !== "question" || pausedRemainingMs !== null) {
+      lastTickSecRef.current = null;
+      return;
+    }
+    const sec = countdown.remainingSec;
+    if (sec >= 1 && sec <= 5 && lastTickSecRef.current !== sec) {
+      lastTickSecRef.current = sec;
+      playSound("tick");
+    }
+  }, [countdown.remainingSec, pausedRemainingMs, phase]);
 
   // Initial load + automatic demo bot spawn when entering demo lobby
   useEffect(() => {
@@ -219,6 +288,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
         const initialPhase = mapRoomStatusToPhase(result.room.status);
         let initialPlayers = result.players;
+        const roomTeamMode = Boolean(result.room.team_mode);
 
         const shouldAutoSpawnBots =
           (result.room.is_demo || isDemoMode) &&
@@ -231,7 +301,15 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
           try {
             const spawned = await insertDemoBots(
               result.room.id,
-              DEMO_BOT_PROFILES.map((profile) => profile.nickname)
+              DEMO_BOT_PROFILES.map((profile, idx) => ({
+                nickname: profile.nickname,
+                avatar: profile.avatar,
+                team: roomTeamMode
+                  ? idx % 2 === 0
+                    ? "Red"
+                    : "Blue"
+                  : null,
+              }))
             );
             if (!active) return;
             const seen = new Set(initialPlayers.map((player) => player.id));
@@ -245,6 +323,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         }
 
         setBundle(result);
+        setIsLocked(Boolean(result.room.is_locked));
+        setTeamMode(roomTeamMode);
         setPlayers(initialPlayers);
         playersRef.current = initialPlayers;
         setPhase(initialPhase);
@@ -254,7 +334,25 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         setQuestionStartedAt(result.room.question_started_at);
 
         if (initialPhase === "leaderboard" || initialPhase === "podium") {
-          setLeaderboardEntries(buildSortedLeaderboard(initialPlayers));
+          const entries = buildSortedLeaderboard(initialPlayers);
+          setLeaderboardEntries(entries);
+          if (roomTeamMode) {
+            setTeamStandings(computeTeamStandings(entries));
+          }
+        }
+        if (initialPhase === "podium") {
+          try {
+            const allAnswers = await getRoomAnswers(result.room.id);
+            if (!active) return;
+            const stats = computePodiumStats(
+              result.questions,
+              initialPlayers,
+              allAnswers
+            );
+            setPodiumHighlights(stats.highlights);
+          } catch {
+            // Ignore stats lookup failure on reload.
+          }
         }
 
         setError(null);
@@ -272,7 +370,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     };
   }, [isDemoMode, isValidPin, pin]);
 
-  // Broadcast + Presence + player INSERT subscription
+  // Broadcast + Presence + player INSERT/UPDATE/DELETE subscription
   useEffect(() => {
     if (!bundle) return;
     const supabase = getSupabaseClient();
@@ -301,6 +399,11 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         player_removed: (payload) => {
           if (payload?.playerId) {
             removePlayerFromState(payload.playerId);
+          }
+        },
+        reaction: (payload) => {
+          if (payload?.id) {
+            pushReaction(payload);
           }
         },
       },
@@ -358,6 +461,9 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
             }
             const next = [...prev, inserted];
             playersRef.current = next;
+            if (!inserted.is_bot) {
+              playSound("join");
+            }
             return next;
           });
         }
@@ -384,10 +490,14 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       void roomChannel.unsubscribe();
       void supabase.removeChannel(playersChannel);
     };
-  }, [bundle, clearDisconnectTimer, removePlayerFromState]);
+  }, [bundle, clearDisconnectTimer, pushReaction, removePlayerFromState]);
 
   const scheduleBotAnswers = useCallback(
-    (roomId: string, question: RoomBundle["questions"][number], startedAt: string) => {
+    (
+      roomId: string,
+      question: RoomBundle["questions"][number],
+      startedAt: string
+    ) => {
       clearBotTimers();
       const bots = playersRef.current.filter((player) => player.is_bot);
       if (bots.length === 0) return;
@@ -396,10 +506,14 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       for (const bot of bots) {
         const profile = getBotProfileByNickname(bot.nickname);
         const delayMs = computeBotDelayMs(question.timer_sec, profile.speedFactor);
-        const choiceIndex = pickBotChoice(question.correct_index, profile.accuracy);
+        const choiceIndex = pickBotChoice(
+          question.correct_index,
+          profile.accuracy,
+          question.choices.length
+        );
 
         const timeoutId = window.setTimeout(() => {
-          if (phaseRef.current !== "question") return;
+          if (phaseRef.current !== "question" || pausedRef.current !== null) return;
           const elapsedMs = Math.max(0, Date.now() - Date.parse(startedAt));
 
           void submitPlayerAnswer({
@@ -443,8 +557,11 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
     revealingRef.current = question.id;
     clearBotTimers();
+    setPausedRemainingMs(null);
+    pausedRef.current = null;
     setBusyAction("reveal");
     setActionError(null);
+    playSound("lock");
 
     try {
       const lockedAt = new Date().toISOString();
@@ -458,13 +575,14 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       const answers = await getQuestionAnswers(currentBundle.room.id, question.id);
       const answerByPlayer = new Map(answers.map((answer) => [answer.player_id, answer]));
 
-      const counts: [number, number, number, number] = [0, 0, 0, 0];
+      const counts = Array.from({ length: question.choices.length }, () => 0);
       for (const answer of answers) {
-        if (answer.choice_index >= 0 && answer.choice_index <= 3) {
+        if (answer.choice_index >= 0 && answer.choice_index < counts.length) {
           counts[answer.choice_index] += 1;
         }
       }
 
+      const multiplier = question.points_multiplier === 2 ? 2 : 1;
       const playerOutcomes: Record<string, PlayerRevealOutcome> = {};
       const deltaById: Record<string, number> = {};
       const currentPlayers = playersRef.current;
@@ -489,7 +607,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
           answer.elapsed_ms,
           question.timer_sec,
           isCorrect,
-          player.streak
+          player.streak,
+          multiplier
         );
         const nextScore = player.score + pointsAwarded;
         const nextStreak = isCorrect ? player.streak + 1 : 0;
@@ -525,6 +644,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         correctIndex: question.correct_index,
         counts,
         totalAnswers: answers.length,
+        pointsMultiplier: multiplier,
         playerOutcomes,
       };
 
@@ -534,8 +654,10 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
       playersRef.current = updatedPlayers;
       setRevealPayload(payload);
       setLeaderboardEntries(nextLeaderboard);
+      setTeamStandings(teamMode ? computeTeamStandings(nextLeaderboard) : []);
       setPhase("reveal");
       phaseRef.current = "reveal";
+      playSound("reveal");
 
       await channelRef.current?.broadcast("reveal_results", payload);
     } catch {
@@ -544,7 +666,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     } finally {
       setBusyAction(null);
     }
-  }, [clearBotTimers]);
+  }, [clearBotTimers, teamMode]);
 
   useEffect(() => {
     lockAndRevealRef.current = lockAndRevealQuestion;
@@ -552,7 +674,14 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
   // Auto-lock when server-anchored countdown expires
   useEffect(() => {
-    if (phase !== "question" || !activeQuestion || !countdown.isExpired) return;
+    if (
+      phase !== "question" ||
+      !activeQuestion ||
+      pausedRemainingMs !== null ||
+      !countdown.isExpired
+    ) {
+      return;
+    }
     if (revealingRef.current === activeQuestion.id) return;
 
     const timerId = window.setTimeout(() => {
@@ -562,7 +691,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [activeQuestion, countdown.isExpired, phase]);
+  }, [activeQuestion, countdown.isExpired, pausedRemainingMs, phase]);
 
   // Auto-lock shortly after every joined player has submitted an answer
   useEffect(() => {
@@ -587,6 +716,9 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
       clearBotTimers();
       revealingRef.current = null;
+      setPausedRemainingMs(null);
+      pausedRef.current = null;
+      lastTickSecRef.current = null;
       setBusyAction("start");
       setActionError(null);
 
@@ -613,6 +745,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
           prompt: question.prompt,
           choices: question.choices,
           timerSec: question.timer_sec,
+          pointsMultiplier: question.points_multiplier === 2 ? 2 : 1,
           questionStartedAt: startedAt,
         });
 
@@ -639,8 +772,10 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         leaderboardEntries.length > 0
           ? leaderboardEntries
           : buildSortedLeaderboard(playersRef.current);
+      const standings = teamMode ? computeTeamStandings(entries) : [];
 
       setLeaderboardEntries(entries);
+      setTeamStandings(standings);
       setPhase("leaderboard");
       phaseRef.current = "leaderboard";
 
@@ -648,13 +783,14 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         entries,
         questionIndex: questionIndexRef.current,
         totalQuestions: currentBundle.questions.length,
+        teamStandings: standings.length > 0 ? standings : undefined,
       });
     } catch {
       setActionError("Could not show the scores right now. Try again.");
     } finally {
       setBusyAction(null);
     }
-  }, [leaderboardEntries]);
+  }, [leaderboardEntries, teamMode]);
 
   const showPodium = useCallback(async () => {
     const currentBundle = bundleRef.current;
@@ -669,21 +805,184 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         leaderboardEntries.length > 0
           ? leaderboardEntries
           : buildSortedLeaderboard(playersRef.current);
+      const standings = teamMode ? computeTeamStandings(entries) : [];
+
+      let highlights: PodiumHighlights | undefined;
+      let playerRecaps: Record<string, PlayerRecap> | undefined;
+      try {
+        const allAnswers = await getRoomAnswers(currentBundle.room.id);
+        const computed = computePodiumStats(
+          currentBundle.questions,
+          playersRef.current,
+          allAnswers
+        );
+        highlights = computed.highlights;
+        playerRecaps = computed.playerRecaps;
+      } catch {
+        // Proceed to podium even if highlight stats fail.
+      }
 
       setLeaderboardEntries(entries);
+      setTeamStandings(standings);
+      setPodiumHighlights(highlights);
       setPhase("podium");
       phaseRef.current = "podium";
+      playSound("podium");
 
       await channelRef.current?.broadcast("podium", {
         topThree: entries.slice(0, 3),
         allEntries: entries,
+        highlights,
+        playerRecaps,
+        teamStandings: standings.length > 0 ? standings : undefined,
       });
     } catch {
       setActionError("Could not open the final results. Try again.");
     } finally {
       setBusyAction(null);
     }
-  }, [leaderboardEntries]);
+  }, [leaderboardEntries, teamMode]);
+
+  useEffect(() => {
+    showLeaderboardRef.current = showLeaderboard;
+    showPodiumRef.current = showPodium;
+    startQuestionRef.current = startQuestion;
+  }, [showLeaderboard, showPodium, startQuestion]);
+
+  // Hands-free auto-advance on Reveal and Leaderboard phases
+  useEffect(() => {
+    if (!autoAdvance || (phase !== "reveal" && phase !== "leaderboard")) {
+      const clearId = window.setTimeout(() => setAutoAdvanceSec(null), 0);
+      return () => window.clearTimeout(clearId);
+    }
+
+    const initialSec = phase === "reveal" ? 5 : 4;
+    let remaining = initialSec;
+    const initId = window.setTimeout(() => setAutoAdvanceSec(remaining), 0);
+
+    const intervalId = window.setInterval(() => {
+      remaining -= 1;
+      setAutoAdvanceSec(Math.max(0, remaining));
+      if (remaining <= 0) {
+        window.clearInterval(intervalId);
+        if (phaseRef.current === "reveal") {
+          void showLeaderboardRef.current();
+        } else if (phaseRef.current === "leaderboard") {
+          const total = bundleRef.current?.questions.length ?? 0;
+          if (questionIndexRef.current >= total - 1) {
+            void showPodiumRef.current();
+          } else {
+            void startQuestionRef.current(questionIndexRef.current + 1);
+          }
+        }
+      }
+    }, 1000);
+
+    return () => {
+      window.clearTimeout(initId);
+      window.clearInterval(intervalId);
+    };
+  }, [autoAdvance, currentQuestionIndex, phase]);
+
+  async function handleTogglePauseTimer() {
+    if (!bundle || !activeQuestion || phase !== "question") return;
+    setActionError(null);
+
+    if (pausedRemainingMs === null) {
+      const frozen = Math.max(100, countdown.remainingMs);
+      clearBotTimers();
+      setPausedRemainingMs(frozen);
+      pausedRef.current = frozen;
+      await channelRef.current?.broadcast("timer_pause", {
+        questionId: activeQuestion.id,
+        paused: true,
+        remainingMs: frozen,
+      });
+    } else {
+      const newStartedAt = new Date(
+        Date.now() - (activeQuestion.timer_sec * 1000 - pausedRemainingMs)
+      ).toISOString();
+      setPausedRemainingMs(null);
+      pausedRef.current = null;
+      setQuestionStartedAt(newStartedAt);
+      try {
+        await updateRoomState(bundle.room.id, {
+          question_started_at: newStartedAt,
+        });
+      } catch {
+        // Keep resumed state locally even if timestamp persist fails.
+      }
+      await channelRef.current?.broadcast("timer_pause", {
+        questionId: activeQuestion.id,
+        paused: false,
+        remainingMs: pausedRemainingMs,
+        questionStartedAt: newStartedAt,
+      });
+    }
+  }
+
+  async function handleToggleLockRoom() {
+    if (!bundle || busyAction) return;
+    const nextLocked = !isLocked;
+    setBusyAction("lock");
+    setActionError(null);
+    try {
+      await updateRoomState(bundle.room.id, { is_locked: nextLocked });
+      setIsLocked(nextLocked);
+      await channelRef.current?.broadcast("room_settings", {
+        isLocked: nextLocked,
+        teamMode,
+      });
+    } catch {
+      setActionError("Could not update room lock right now. Try again.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleToggleTeamMode() {
+    if (!bundle || busyAction) return;
+    const nextTeamMode = !teamMode;
+    setBusyAction("team");
+    setActionError(null);
+
+    try {
+      await updateRoomState(bundle.room.id, { team_mode: nextTeamMode });
+      const playerTeams: Record<string, string | null> = {};
+
+      let nextPlayers: Player[];
+      if (nextTeamMode) {
+        const assigned = assignBalancedTeams(playersRef.current.map((p) => p.id));
+        nextPlayers = playersRef.current.map((p) => {
+          const t = assigned[p.id] ?? "Red";
+          playerTeams[p.id] = t;
+          return { ...p, team: t };
+        });
+      } else {
+        nextPlayers = playersRef.current.map((p) => {
+          playerTeams[p.id] = null;
+          return { ...p, team: null };
+        });
+      }
+
+      await Promise.all(
+        nextPlayers.map((p) => updatePlayerTeam(p.id, playerTeams[p.id] ?? null))
+      );
+
+      setTeamMode(nextTeamMode);
+      setPlayers(nextPlayers);
+      playersRef.current = nextPlayers;
+      await channelRef.current?.broadcast("room_settings", {
+        isLocked,
+        teamMode: nextTeamMode,
+        playerTeams,
+      });
+    } catch {
+      setActionError("Could not switch team mode right now. Try again.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
   async function handleAddBots() {
     if (!bundle || busyAction) return;
@@ -693,7 +992,11 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
     try {
       const spawned = await insertDemoBots(
         bundle.room.id,
-        DEMO_BOT_PROFILES.map((profile) => profile.nickname)
+        DEMO_BOT_PROFILES.map((profile, idx) => ({
+          nickname: profile.nickname,
+          avatar: profile.avatar,
+          team: teamMode ? (idx % 2 === 0 ? "Red" : "Blue") : null,
+        }))
       );
       setPlayers((prev) => {
         const seen = new Set(prev.map((player) => player.id));
@@ -735,12 +1038,71 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
     try {
       const demoFlag = Boolean(bundle.room.is_demo || isDemoMode);
-      const nextRoom = await createRoom(bundle.quiz.id, { isDemo: demoFlag });
+      const topicRun = parseTopicRunDescription(bundle.quiz.description);
+
+      if (topicRun) {
+        try {
+          const response = await fetch("/api/generate-quiz", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              topic: topicRun.topic,
+              count: bundle.questions.length || 5,
+              difficulty: topicRun.difficulty,
+              includeTrueFalse: true,
+              freshSeed: crypto.randomUUID(),
+            }),
+          });
+          const data = (await response.json()) as {
+            description?: string;
+            questions?: Array<{
+              prompt: string;
+              choices: string[];
+              correctIndex: number;
+              timerSec: number;
+              pointsMultiplier?: number;
+            }>;
+          };
+          if (response.ok && data.questions?.length) {
+            const { quiz } = await createQuizWithQuestions({
+              title: bundle.quiz.title,
+              description: encodeTopicRunDescription(
+                topicRun.topic,
+                topicRun.difficulty,
+                data.description ?? ""
+              ),
+              questions: data.questions.map((q) => ({
+                prompt: q.prompt,
+                choices: q.choices,
+                correctIndex: q.correctIndex,
+                timerSec: q.timerSec,
+                pointsMultiplier: q.pointsMultiplier === 2 ? 2 : 1,
+              })),
+            });
+            const nextRoom = await createRoom(quiz.id, { teamMode });
+            router.push(`/host/${nextRoom.pin}`);
+            return;
+          }
+        } catch {
+          // Fall back to replaying the same quiz below.
+        }
+      }
+
+      const nextRoom = await createRoom(bundle.quiz.id, {
+        isDemo: demoFlag,
+        teamMode,
+      });
       router.push(`/host/${nextRoom.pin}${demoFlag ? "?demo=1" : ""}`);
     } catch {
       setActionError("Could not start a new game. Try again.");
       setBusyAction(null);
     }
+  }
+
+  function handleToggleSound() {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
   }
 
   async function handleCopy(kind: "pin" | "link") {
@@ -777,17 +1139,33 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
   const joinUrl = bundle && origin ? `${origin}/join?pin=${bundle.room.pin}` : "";
   const shortJoinPath = bundle ? `/join?pin=${bundle.room.pin}` : "";
   const isLastQuestion = currentQuestionIndex >= totalQuestions - 1;
+  const isTimerPaused = pausedRemainingMs !== null;
 
   return (
     <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
       <StageHeader
         maxWidthClass="max-w-6xl"
         rightSlot={
-          bundle && phase !== "lobby" ? (
-            <span className="text-base font-bold text-ink tabular-nums">
-              PIN {formatPin(bundle.room.pin)}
-            </span>
-          ) : undefined
+          <div className="flex items-center gap-3">
+            {bundle && phase !== "lobby" ? (
+              <span className="hidden text-base font-bold text-ink tabular-nums sm:inline">
+                PIN {formatPin(bundle.room.pin)}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-pressed={soundOn}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] border-2 border-ink bg-surface px-3.5 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+            >
+              {soundOn ? (
+                <Volume2 className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+              ) : (
+                <VolumeX className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+              )}
+              <span>{soundOn ? "Sound on" : "Sound off"}</span>
+            </button>
+          </div>
         }
       />
 
@@ -857,6 +1235,54 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                         {copiedField === "link" ? "Link copied" : "Copy join link"}
                       </button>
                     </div>
+
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        aria-pressed={isLocked}
+                        disabled={busyAction !== null}
+                        onClick={() => void handleToggleLockRoom()}
+                        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:opacity-60 ${
+                          isLocked
+                            ? "border-red bg-red text-surface"
+                            : "border-ink bg-surface text-ink hover:bg-ink hover:text-surface"
+                        }`}
+                      >
+                        {isLocked ? (
+                          <Lock className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                        ) : (
+                          <Unlock className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                        )}
+                        <span>{isLocked ? "Room locked" : "Lock room"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-pressed={teamMode}
+                        disabled={busyAction !== null}
+                        onClick={() => void handleToggleTeamMode()}
+                        className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:opacity-60 ${
+                          teamMode
+                            ? "border-blue bg-blue text-surface"
+                            : "border-ink bg-surface text-ink hover:bg-ink hover:text-surface"
+                        }`}
+                      >
+                        Team mode: {teamMode ? "On" : "Off"}
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-pressed={autoAdvance}
+                        onClick={() => setAutoAdvance((prev) => !prev)}
+                        className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                          autoAdvance
+                            ? "border-ink bg-ink text-surface"
+                            : "border-ink bg-surface text-ink hover:bg-ink hover:text-surface"
+                        }`}
+                      >
+                        Auto-advance: {autoAdvance ? "On" : "Off"}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-col items-start gap-3 lg:items-end">
@@ -914,22 +1340,35 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       {players.map((player) => {
                         const isReady = player.is_bot || onlineIds.has(player.id);
                         const isKicking = kickingPlayerId === player.id;
+                        const teamMeta = getTeamOption(player.team);
                         return (
                           <li
                             key={player.id}
                             className="flex items-center justify-between gap-3 border-b-2 border-ink/15 py-3"
                           >
-                            <div className="min-w-0 flex-1">
-                              <span className="block truncate text-lg font-bold text-ink">
-                                {player.nickname}
-                              </span>
-                              <span className="text-sm text-ink/65">
-                                {player.is_bot
-                                  ? "Bot"
-                                  : isReady
-                                    ? "Ready"
-                                    : "Joined"}
-                              </span>
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <PlayerAvatar avatar={player.avatar} size="md" />
+                              <div className="min-w-0 flex-1">
+                                <span className="block truncate text-lg font-bold text-ink">
+                                  {player.nickname}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm text-ink/65">
+                                    {player.is_bot
+                                      ? "Bot"
+                                      : isReady
+                                        ? "Ready"
+                                        : "Joined"}
+                                  </span>
+                                  {teamMeta ? (
+                                    <span
+                                      className={`inline-flex items-center rounded-[6px] px-2 py-0.5 text-xs font-bold ${teamMeta.badgeBg} ${teamMeta.badgeText}`}
+                                    >
+                                      {teamMeta.label}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </div>
                             </div>
 
                             <button
@@ -965,6 +1404,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                     </button>
                   </div>
                 </section>
+
+                <ReactionOverlay reactions={reactions} />
               </>
             ) : null}
 
@@ -973,9 +1414,21 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
               <div className="flex flex-1 flex-col gap-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <p className="font-expanded text-xl text-ink tabular-nums">
-                      Question {currentQuestionIndex + 1} of {totalQuestions}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="font-expanded text-xl text-ink tabular-nums">
+                        Question {currentQuestionIndex + 1} of {totalQuestions}
+                      </p>
+                      {activeQuestion.points_multiplier === 2 ? (
+                        <span className="inline-flex items-center rounded-[6px] bg-ink px-2.5 py-1 text-sm font-bold text-bg">
+                          2× Double points
+                        </span>
+                      ) : null}
+                      {isTimerPaused ? (
+                        <span className="inline-flex items-center rounded-[6px] bg-blue px-2.5 py-1 text-sm font-bold text-surface">
+                          Paused
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="text-base font-medium text-ink tabular-nums">
                       {answeredIds.size} of {players.length} answered
                     </p>
@@ -999,10 +1452,14 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                   {activeQuestion.choices.map((choice, index) => (
                     <li
                       key={index}
-                      className="flex min-h-[84px] items-center gap-4 bg-surface p-5"
+                      className={`flex items-center gap-4 bg-surface p-5 ${
+                        activeQuestion.choices.length === 2
+                          ? "min-h-[104px]"
+                          : "min-h-[84px]"
+                      }`}
                     >
                       <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] bg-bg text-lg font-bold text-ink">
-                        {CHOICE_LABELS[index]}
+                        {CHOICE_LABELS[index] ?? String(index + 1)}
                       </span>
                       <span className="text-lg font-bold leading-snug text-ink sm:text-2xl">
                         {choice}
@@ -1011,7 +1468,21 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                   ))}
                 </ul>
 
-                <div className="mt-auto flex justify-end pt-2">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePauseTimer()}
+                    disabled={busyAction !== null}
+                    className="inline-flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-[6px] border-2 border-ink bg-surface px-6 text-lg font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isTimerPaused ? (
+                      <Play className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                    ) : (
+                      <Pause className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                    )}
+                    <span>{isTimerPaused ? "Resume timer" : "Pause timer"}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => void lockAndRevealQuestion()}
@@ -1028,9 +1499,16 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
             {phase === "reveal" && activeQuestion && revealPayload ? (
               <div className="flex flex-1 flex-col gap-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
-                  <h1 className="font-expanded text-2xl text-ink tabular-nums sm:text-3xl">
-                    Question {currentQuestionIndex + 1} results
-                  </h1>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h1 className="font-expanded text-2xl text-ink tabular-nums sm:text-3xl">
+                      Question {currentQuestionIndex + 1} results
+                    </h1>
+                    {revealPayload.pointsMultiplier === 2 ? (
+                      <span className="inline-flex items-center rounded-[6px] bg-ink px-2.5 py-1 text-sm font-bold text-bg">
+                        2× Double points
+                      </span>
+                    ) : null}
+                  </div>
                   <span className="text-base font-medium text-ink tabular-nums">
                     {revealPayload.totalAnswers}{" "}
                     {revealPayload.totalAnswers === 1 ? "answer" : "answers"}
@@ -1057,7 +1535,11 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                     disabled={busyAction !== null}
                     className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {busyAction === "leaderboard" ? "Loading..." : "Show scores"}
+                    {busyAction === "leaderboard"
+                      ? "Loading..."
+                      : autoAdvance && autoAdvanceSec !== null
+                        ? `Show scores (${autoAdvanceSec}s)`
+                        : "Show scores"}
                   </button>
                 </div>
               </div>
@@ -1072,6 +1554,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
 
                 <LeaderboardView
                   entries={leaderboardEntries}
+                  teamStandings={teamStandings}
                   subtitle={`${players.length} ${players.length === 1 ? "player" : "players"}`}
                 />
 
@@ -1083,7 +1566,11 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       disabled={busyAction !== null}
                       className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {busyAction === "podium" ? "Loading..." : "Final results"}
+                      {busyAction === "podium"
+                        ? "Loading..."
+                        : autoAdvance && autoAdvanceSec !== null
+                          ? `Final results (${autoAdvanceSec}s)`
+                          : "Final results"}
                     </button>
                   ) : (
                     <button
@@ -1092,7 +1579,11 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                       disabled={busyAction !== null}
                       className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {busyAction === "start" ? "Starting..." : "Next question"}
+                      {busyAction === "start"
+                        ? "Starting..."
+                        : autoAdvance && autoAdvanceSec !== null
+                          ? `Next question (${autoAdvanceSec}s)`
+                          : "Next question"}
                     </button>
                   )}
                 </div>
@@ -1114,6 +1605,8 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                 <PodiumView
                   topThree={leaderboardEntries.slice(0, 3)}
                   allEntries={leaderboardEntries}
+                  highlights={podiumHighlights}
+                  teamStandings={teamStandings}
                 />
 
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-2">
@@ -1130,9 +1623,15 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                     disabled={busyAction !== null}
                     className="min-h-14 cursor-pointer rounded-[6px] bg-ink px-8 text-lg font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {busyAction === "replay" ? "Starting..." : "Play again"}
+                    {busyAction === "replay"
+                      ? parseTopicRunDescription(bundle.quiz.description)
+                        ? "Generating fresh round..."
+                        : "Starting..."
+                      : "Play again"}
                   </button>
                 </div>
+
+                <ReactionOverlay reactions={reactions} />
               </div>
             ) : null}
           </>

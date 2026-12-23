@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { QuizBuilder } from "@/components/quiz-builder";
 
@@ -7,5 +8,15 @@ export const metadata: Metadata = {
 };
 
 export default function BuilderPage() {
-  return <QuizBuilder />;
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[100dvh] items-center justify-center text-ink">
+          <p className="font-expanded text-xl">Loading builder...</p>
+        </div>
+      }
+    >
+      <QuizBuilder />
+    </Suspense>
+  );
 }

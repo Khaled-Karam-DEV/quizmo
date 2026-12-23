@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Sparkles } from "lucide-react";
 import { SampleQuestionPanel } from "@/components/sample-question-panel";
 import { StageHeader } from "@/components/stage-header";
 import {
@@ -18,15 +18,19 @@ import {
 } from "@/lib/quizmo/api";
 import { formatPin, normalizePin } from "@/lib/quizmo/session";
 import {
+  DIFFICULTY_OPTIONS,
+  encodeTopicRunDescription,
   FEATURED_QUIZ_CARDS,
   TOPIC_RUN_PREFIX,
   type FeaturedQuizCard,
+  type QuizDifficulty,
 } from "@/lib/quizmo/topics";
-import type { ChoiceTuple } from "@/lib/supabase/types";
 
 interface LandingStageProps {
   supabaseReady: boolean;
 }
+
+const ANY_TOPIC_PRESETS = ["90s Football", "Anime", "World History"] as const;
 
 export function LandingStage({ supabaseReady }: LandingStageProps) {
   const router = useRouter();
@@ -39,6 +43,8 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
   const [quizzesError, setQuizzesError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [demoLaunching, setDemoLaunching] = useState(false);
+  const [difficulty, setDifficulty] = useState<QuizDifficulty>("medium");
+  const [anyTopicInput, setAnyTopicInput] = useState("");
   const [hostingCardId, setHostingCardId] = useState<string | null>(null);
   const [hostingQuizId, setHostingQuizId] = useState<string | null>(null);
   const [deletingQuizId, setDeletingQuizId] = useState<string | null>(null);
@@ -107,16 +113,99 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
     }
   }
 
-  async function handleHostFeaturedCard(card: FeaturedQuizCard) {
+  async function launchGeneratedTopicGame(
+    cardId: string,
+    title: string,
+    topicPrompt: string,
+    questionCount: number,
+    fallbackQuizId?: string
+  ) {
     if (!supabaseReady) {
       setActionError("Connect the database first to host a quiz.");
       return;
     }
 
     setActionError(null);
-    setHostingCardId(card.id);
+    setHostingCardId(cardId);
+
+    try {
+      const response = await fetch("/api/generate-quiz", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: topicPrompt,
+          count: questionCount,
+          difficulty,
+          includeTrueFalse: true,
+          freshSeed: crypto.randomUUID(),
+        }),
+      });
+
+      const data = (await response.json()) as {
+        title?: string;
+        description?: string;
+        questions?: Array<{
+          prompt: string;
+          choices: string[];
+          correctIndex: number;
+          timerSec: number;
+          pointsMultiplier?: number;
+        }>;
+      };
+
+      if (!response.ok || !data.questions?.length) {
+        if (fallbackQuizId) {
+          const fallbackRoom = await createRoom(fallbackQuizId);
+          router.push(`/host/${fallbackRoom.pin}`);
+          return;
+        }
+        setActionError("Could not generate fresh questions right now. Try again.");
+        setHostingCardId(null);
+        return;
+      }
+
+      const { quiz } = await createQuizWithQuestions({
+        title: title || data.title || topicPrompt.slice(0, 60),
+        description: encodeTopicRunDescription(
+          topicPrompt,
+          difficulty,
+          data.description ?? ""
+        ),
+        questions: data.questions.map((q) => ({
+          prompt: q.prompt,
+          choices: q.choices,
+          correctIndex: q.correctIndex,
+          timerSec: q.timerSec,
+          pointsMultiplier: q.pointsMultiplier === 2 ? 2 : 1,
+        })),
+      });
+
+      const room = await createRoom(quiz.id);
+      router.push(`/host/${room.pin}`);
+    } catch {
+      if (fallbackQuizId) {
+        try {
+          const fallbackRoom = await createRoom(fallbackQuizId);
+          router.push(`/host/${fallbackRoom.pin}`);
+          return;
+        } catch {
+          // Fall through to error message below.
+        }
+      }
+      setActionError("Could not start that topic game right now. Try again.");
+      setHostingCardId(null);
+    }
+  }
+
+  async function handleHostFeaturedCard(card: FeaturedQuizCard) {
+    if (!supabaseReady) {
+      setActionError("Connect the database first to host a quiz.");
+      return;
+    }
 
     if (card.mode === "fixed-demo" && card.fixedQuizId) {
+      setActionError(null);
+      setHostingCardId(card.id);
       try {
         const room = await createRoom(card.fixedQuizId);
         router.push(`/host/${room.pin}`);
@@ -127,59 +216,23 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
       return;
     }
 
-    try {
-      const response = await fetch("/api/generate-quiz", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: card.topicPrompt ?? card.title,
-          count: card.questionCount,
-          freshSeed: crypto.randomUUID(),
-        }),
-      });
+    await launchGeneratedTopicGame(
+      card.id,
+      card.title,
+      card.topicPrompt ?? card.title,
+      card.questionCount,
+      card.fallbackQuizId
+    );
+  }
 
-      const data = (await response.json()) as {
-        description?: string;
-        questions?: Array<{
-          prompt: string;
-          choices: ChoiceTuple;
-          correctIndex: number;
-          timerSec: number;
-        }>;
-      };
-
-      if (!response.ok || !data.questions?.length) {
-        if (card.fallbackQuizId) {
-          const fallbackRoom = await createRoom(card.fallbackQuizId);
-          router.push(`/host/${fallbackRoom.pin}`);
-          return;
-        }
-        setActionError("Could not generate fresh questions right now. Try again.");
-        setHostingCardId(null);
-        return;
-      }
-
-      const { quiz } = await createQuizWithQuestions({
-        title: card.title,
-        description: `${TOPIC_RUN_PREFIX}${data.description ?? ""}`.trim(),
-        questions: data.questions,
-      });
-
-      const room = await createRoom(quiz.id);
-      router.push(`/host/${room.pin}`);
-    } catch {
-      if (card.fallbackQuizId) {
-        try {
-          const fallbackRoom = await createRoom(card.fallbackQuizId);
-          router.push(`/host/${fallbackRoom.pin}`);
-          return;
-        } catch {
-          // Fall through to error message below.
-        }
-      }
-      setActionError("Could not start that topic game right now. Try again.");
-      setHostingCardId(null);
+  async function handleAnyTopicSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = anyTopicInput.trim();
+    if (trimmed.length < 2) {
+      setActionError("Type a topic first to generate and host a game.");
+      return;
     }
+    await launchGeneratedTopicGame("any-topic", trimmed, trimmed, 5);
   }
 
   async function handleHostQuiz(quizId: string) {
@@ -238,6 +291,11 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
       }
       if (bundle.room.status === "ended") {
         setPinError("That game has already ended.");
+        setCheckingPin(false);
+        return;
+      }
+      if (bundle.room.is_locked) {
+        setPinError("This room is locked by the host.");
         setCheckingPin(false);
         return;
       }
@@ -344,7 +402,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
         <section className="w-full flex-1 bg-surface py-12 sm:py-16">
           <div className="mx-auto w-full max-w-6xl space-y-12 px-5 sm:px-8">
             <div className="space-y-8">
-              <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+              <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
                 <div className="space-y-2">
                   <h2 className="font-expanded text-3xl leading-tight text-ink sm:text-4xl">
                     Host a quiz
@@ -373,6 +431,35 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                 </div>
               </div>
 
+              {/* Difficulty selector for live-generated topic games */}
+              <fieldset className="flex flex-wrap items-center gap-3 border-t-2 border-b-2 border-ink/10 py-4">
+                <legend className="sr-only">Topic difficulty</legend>
+                <span className="text-base font-bold text-ink">
+                  Topic difficulty
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {DIFFICULTY_OPTIONS.map((option) => {
+                    const selected = difficulty === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={busy}
+                        onClick={() => setDifficulty(option.id)}
+                        className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60 ${
+                          selected
+                            ? "border-blue bg-blue text-surface"
+                            : "border-ink/25 bg-surface text-ink hover:border-ink"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
               {actionError ? (
                 <div
                   role="alert"
@@ -386,7 +473,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                 </div>
               ) : null}
 
-              {/* Featured Quiz Containers — Why hire Khaled? first, then live-generated topics */}
+              {/* Featured Quiz Containers — Why hire Khaled? first, 4 live topics, + Any topic */}
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {FEATURED_QUIZ_CARDS.map((card) => {
                   const isLaunchingCard = hostingCardId === card.id;
@@ -441,6 +528,75 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                     </article>
                   );
                 })}
+
+                {/* 6th Card: Instant Any Topic Generator */}
+                <article className="flex flex-col justify-between overflow-hidden border-2 border-ink bg-bg/35 p-5">
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 text-ink">
+                      <Sparkles className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                      <h3 className="font-expanded text-xl leading-snug">
+                        Any topic
+                      </h3>
+                    </div>
+
+                    <p className="text-base leading-relaxed text-ink/80">
+                      Type anything you want to play. Five fresh questions, including a 2× finale.
+                    </p>
+
+                    <div className="flex flex-wrap gap-2">
+                      {ANY_TOPIC_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setAnyTopicInput(preset);
+                            if (actionError) setActionError(null);
+                          }}
+                          className="min-h-10 cursor-pointer rounded-[6px] border-2 border-ink/30 bg-surface px-3 text-base font-bold text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={handleAnyTopicSubmit}
+                    noValidate
+                    className="mt-5 space-y-3"
+                  >
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="any-topic-input"
+                        className="block text-base font-bold text-ink"
+                      >
+                        Your topic
+                      </label>
+                      <input
+                        id="any-topic-input"
+                        type="text"
+                        maxLength={120}
+                        value={anyTopicInput}
+                        onChange={(event) => {
+                          setAnyTopicInput(event.target.value);
+                          if (actionError) setActionError(null);
+                        }}
+                        className="min-h-12 w-full rounded-[6px] border-2 border-ink bg-surface px-3.5 text-base font-medium text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-[6px] bg-ink px-5 text-base font-bold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {hostingCardId === "any-topic"
+                        ? "Generating questions..."
+                        : "Generate & host"}
+                    </button>
+                  </form>
+                </article>
               </div>
             </div>
 
@@ -508,7 +664,15 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                           </p>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-3">
+                        <div className="flex flex-wrap shrink-0 items-center gap-3">
+                          <Link
+                            href={`/builder?edit=${quiz.id}`}
+                            aria-label={`Edit ${quiz.title}`}
+                            className="inline-flex min-h-12 items-center justify-center rounded-[6px] border-2 border-ink bg-surface px-4 text-base font-bold text-ink transition-colors hover:bg-ink hover:text-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                          >
+                            Edit
+                          </Link>
+
                           <button
                             type="button"
                             disabled={busy}

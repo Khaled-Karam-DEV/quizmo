@@ -1,13 +1,19 @@
 "use client";
 
+import { HelpCircle, Zap } from "lucide-react";
+import { PlayerAvatar } from "@/components/player-avatar";
+import type { PodiumHighlights } from "@/lib/quizmo/stats";
+import { getTeamOption, type TeamStanding } from "@/lib/quizmo/teams";
 import type { LeaderboardEntry } from "@/lib/realtime/types";
-import { LeaderboardView } from "./leaderboard-view";
+import { LeaderboardView, TeamStandingsBlock } from "./leaderboard-view";
 
 interface PodiumViewProps {
   topThree: LeaderboardEntry[];
   allEntries: LeaderboardEntry[];
   highlightPlayerId?: string;
   compact?: boolean;
+  highlights?: PodiumHighlights;
+  teamStandings?: TeamStanding[];
 }
 
 export function PodiumView({
@@ -15,6 +21,8 @@ export function PodiumView({
   allEntries,
   highlightPlayerId,
   compact = false,
+  highlights,
+  teamStandings,
 }: PodiumViewProps) {
   const first = topThree[0] ?? null;
   const second = topThree[1] ?? null;
@@ -29,6 +37,10 @@ export function PodiumView({
     : isTwo
       ? "grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end"
       : "grid grid-cols-1 gap-4 sm:grid-cols-3 sm:items-end";
+
+  const hasHighlights = Boolean(
+    highlights?.fastestFinger || highlights?.toughestQuestion
+  );
 
   return (
     <div className="space-y-8">
@@ -69,6 +81,55 @@ export function PodiumView({
         </section>
       ) : null}
 
+      {teamStandings && teamStandings.length > 0 ? (
+        <TeamStandingsBlock teamStandings={teamStandings} />
+      ) : null}
+
+      {hasHighlights ? (
+        <section
+          aria-label="Game highlights"
+          className="grid gap-4 sm:grid-cols-2"
+        >
+          {highlights?.fastestFinger ? (
+            <article className="flex flex-col justify-between gap-3 bg-surface p-5">
+              <div className="flex items-center gap-2 text-base font-bold text-blue">
+                <Zap className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                <span>Fastest finger</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <PlayerAvatar avatar={highlights.fastestFinger.avatar} size="md" />
+                <div className="min-w-0">
+                  <p className="font-expanded truncate text-xl text-ink">
+                    {highlights.fastestFinger.nickname}
+                  </p>
+                  <p className="text-base text-ink/75 tabular-nums">
+                    {(highlights.fastestFinger.elapsedMs / 1000).toFixed(1)}s on
+                    question {highlights.fastestFinger.questionIndex + 1}
+                  </p>
+                </div>
+              </div>
+            </article>
+          ) : null}
+
+          {highlights?.toughestQuestion ? (
+            <article className="flex flex-col justify-between gap-3 bg-surface p-5">
+              <div className="flex items-center gap-2 text-base font-bold text-red">
+                <HelpCircle className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                <span>Toughest question</span>
+              </div>
+              <div className="space-y-1">
+                <p className="line-clamp-2 text-base font-bold leading-snug text-ink">
+                  {highlights.toughestQuestion.prompt}
+                </p>
+                <p className="text-base text-ink/75 tabular-nums">
+                  {highlights.toughestQuestion.correctPct}% got it right
+                </p>
+              </div>
+            </article>
+          ) : null}
+        </section>
+      ) : null}
+
       {allEntries.length > 0 ? (
         <LeaderboardView
           entries={allEntries}
@@ -90,6 +151,7 @@ interface PodiumSlotProps {
 function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
   const isFirst = place === 1;
   const placeLabel = place === 1 ? "1st" : place === 2 ? "2nd" : "3rd";
+  const teamMeta = getTeamOption(entry.team);
 
   return (
     <div
@@ -101,7 +163,7 @@ function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
             : "bg-surface text-ink"
       }`}
     >
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <span
           className={`font-expanded text-2xl tabular-nums ${
             isFirst ? "text-bg" : "text-ink"
@@ -110,7 +172,18 @@ function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
           {placeLabel}
         </span>
 
-        <div className="flex items-baseline gap-2">
+        <div className="flex items-center gap-2">
+          {teamMeta ? (
+            <span
+              className={`inline-flex items-center rounded-[6px] px-2 py-0.5 text-sm font-bold ${
+                isFirst
+                  ? "bg-surface/15 text-surface"
+                  : `${teamMeta.badgeBg} ${teamMeta.badgeText}`
+              }`}
+            >
+              {teamMeta.label}
+            </span>
+          ) : null}
           {isSelf ? (
             <span
               className={`text-base font-bold ${
@@ -132,21 +205,28 @@ function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
         </div>
       </div>
 
-      <div className="space-y-1">
-        <p
-          className={`font-expanded leading-tight break-normal ${
-            isFirst ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
-          }`}
-        >
-          {entry.nickname}
-        </p>
-        <p
-          className={`text-lg font-bold tabular-nums ${
-            isFirst ? "text-bg" : "text-ink/80"
-          }`}
-        >
-          {entry.score.toLocaleString()} pts
-        </p>
+      <div className="flex items-center gap-3">
+        <PlayerAvatar
+          avatar={entry.avatar}
+          size="lg"
+          inverted={isFirst}
+        />
+        <div className="min-w-0 space-y-1">
+          <p
+            className={`font-expanded leading-tight break-normal ${
+              isFirst ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
+            }`}
+          >
+            {entry.nickname}
+          </p>
+          <p
+            className={`text-lg font-bold tabular-nums ${
+              isFirst ? "text-bg" : "text-ink/80"
+            }`}
+          >
+            {entry.score.toLocaleString()} pts
+          </p>
+        </div>
       </div>
     </div>
   );

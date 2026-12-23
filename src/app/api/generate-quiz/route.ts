@@ -4,6 +4,7 @@ const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 
 const ALLOWED_COUNTS = new Set([3, 5, 8]);
+const ALLOWED_DIFFICULTIES = new Set(["easy", "medium", "hard"]);
 const TIMER_PRESETS = [10, 15, 20, 30, 45, 60] as const;
 
 interface RawGeneratedQuestion {
@@ -11,6 +12,7 @@ interface RawGeneratedQuestion {
   choices?: unknown;
   correctIndex?: unknown;
   timerSec?: unknown;
+  pointsMultiplier?: unknown;
 }
 
 interface RawGeneratedQuiz {
@@ -45,12 +47,20 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { topic?: unknown; count?: unknown; freshSeed?: unknown };
+  let body: {
+    topic?: unknown;
+    count?: unknown;
+    freshSeed?: unknown;
+    difficulty?: unknown;
+    includeTrueFalse?: unknown;
+  };
   try {
     body = (await request.json()) as {
       topic?: unknown;
       count?: unknown;
       freshSeed?: unknown;
+      difficulty?: unknown;
+      includeTrueFalse?: unknown;
     };
   } catch {
     return NextResponse.json(
@@ -70,14 +80,25 @@ export async function POST(request: Request) {
   const requestedCount =
     typeof body.count === "number" ? Math.round(body.count) : 5;
   const count = ALLOWED_COUNTS.has(requestedCount) ? requestedCount : 5;
+  const difficulty =
+    typeof body.difficulty === "string" &&
+    ALLOWED_DIFFICULTIES.has(body.difficulty)
+      ? body.difficulty
+      : "medium";
+  const includeTrueFalse = body.includeTrueFalse !== false;
   const freshSeed =
     typeof body.freshSeed === "string" && body.freshSeed.trim()
       ? body.freshSeed.trim().slice(0, 64)
       : null;
 
+  const formatRule = includeTrueFalse
+    ? '- Mix mostly 4-choice questions with 1 or 2 True/False questions (exact choices ["True", "False"]).'
+    : "- Provide exactly 4 short, clear choices per question (under 90 characters each).";
+
   const prompt = [
     `Write a fun, accurate, general-audience trivia quiz about "${topic}".`,
-    `Create exactly ${count} multiple-choice questions.`,
+    `Difficulty level: ${difficulty}.`,
+    `Create exactly ${count} questions.`,
     ...(freshSeed
       ? [
           `Pick fresh, varied, less-repetitive questions for this run (run id: ${freshSeed}).`,
@@ -85,9 +106,11 @@ export async function POST(request: Request) {
       : []),
     "Rules:",
     "- Every question must be factually correct with exactly one unambiguous right answer.",
-    "- Provide exactly 4 short, clear choices per question (under 90 characters each).",
-    "- Vary which choice index (0 to 3) is correct across questions.",
-    "- Set timerSec to 15 or 20 depending on reading length.",
+    formatRule,
+    "- Keep every choice under 90 characters.",
+    "- Vary which choice index is correct across questions.",
+    "- Set timerSec to 10 or 15 for True/False, and 15 or 20 for 4-choice questions.",
+    "- Set pointsMultiplier to 2 for the final question only, and 1 for all earlier questions.",
     "- Keep the title short and catchy (under 60 characters) and the description to one short sentence.",
     "- Do not use emojis or markdown.",
   ].join("\n");
@@ -102,7 +125,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.7,
+          temperature: difficulty === "hard" ? 0.75 : 0.7,
           responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT",
@@ -114,7 +137,13 @@ export async function POST(request: Request) {
                 type: "ARRAY",
                 items: {
                   type: "OBJECT",
-                  required: ["prompt", "choices", "correctIndex", "timerSec"],
+                  required: [
+                    "prompt",
+                    "choices",
+                    "correctIndex",
+                    "timerSec",
+                    "pointsMultiplier",
+                  ],
                   properties: {
                     prompt: { type: "STRING" },
                     choices: {
@@ -123,6 +152,7 @@ export async function POST(request: Request) {
                     },
                     correctIndex: { type: "INTEGER" },
                     timerSec: { type: "INTEGER" },
+                    pointsMultiplier: { type: "INTEGER" },
                   },
                 },
               },
@@ -168,28 +198,39 @@ export async function POST(request: Request) {
         const qPrompt =
           typeof item.prompt === "string" ? item.prompt.trim().slice(0, 280) : "";
         const rawChoices = Array.isArray(item.choices) ? item.choices : [];
-        const choices = rawChoices
-          .slice(0, 4)
+        const cleanedChoices = rawChoices
           .map((choice) =>
             typeof choice === "string" ? choice.trim().slice(0, 120) : ""
-          );
+          )
+          .filter(Boolean);
+
+        let choices: string[];
+        if (cleanedChoices.length === 2) {
+          choices = cleanedChoices;
+        } else if (cleanedChoices.length >= 4) {
+          choices = cleanedChoices.slice(0, 4);
+        } else {
+          return null;
+        }
+
         const correctIdx =
           typeof item.correctIndex === "number" &&
           Number.isInteger(item.correctIndex) &&
           item.correctIndex >= 0 &&
-          item.correctIndex <= 3
+          item.correctIndex < choices.length
             ? item.correctIndex
             : 0;
 
-        if (!qPrompt || choices.length !== 4 || choices.some((c) => !c)) {
+        if (!qPrompt) {
           return null;
         }
 
         return {
           prompt: qPrompt,
-          choices: choices as [string, string, string, string],
+          choices,
           correctIndex: correctIdx,
           timerSec: snapTimer(item.timerSec),
+          pointsMultiplier: item.pointsMultiplier === 2 ? 2 : 1,
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null)
@@ -200,6 +241,14 @@ export async function POST(request: Request) {
         { error: "Could not parse questions for that topic. Try again." },
         { status: 502 }
       );
+    }
+
+    // Ensure the last question gets 2× double points for exciting finishes.
+    if (questions.length >= 3 && questions.every((q) => q.pointsMultiplier === 1)) {
+      questions[questions.length - 1] = {
+        ...questions[questions.length - 1],
+        pointsMultiplier: 2,
+      };
     }
 
     const title =

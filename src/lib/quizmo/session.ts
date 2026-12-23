@@ -3,6 +3,8 @@ export interface PlayerSession {
   roomId: string;
   pin: string;
   nickname: string;
+  avatar: string;
+  team: string | null;
   joinedAt: string;
 }
 
@@ -60,6 +62,8 @@ export function loadPlayerSession(pin: string): PlayerSession | null {
       roomId: parsed.roomId,
       pin: normalizePin(parsed.pin),
       nickname: parsed.nickname,
+      avatar: typeof parsed.avatar === "string" ? parsed.avatar : "ring",
+      team: typeof parsed.team === "string" ? parsed.team : null,
       joinedAt: parsed.joinedAt,
     };
   } catch {

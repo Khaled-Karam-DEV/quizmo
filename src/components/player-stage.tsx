@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Check, Clock, X } from "lucide-react";
 import { CountdownRing } from "@/components/countdown-ring";
+import { PlayerAvatar } from "@/components/player-avatar";
+import { ReactionBar } from "@/components/reaction-bar";
 import { StageHeader } from "@/components/stage-header";
 import { LeaderboardView } from "@/components/stage/leaderboard-view";
 import { PodiumView } from "@/components/stage/podium-view";
@@ -12,6 +14,7 @@ import { ResponseBars } from "@/components/stage/response-bars";
 import {
   getPlayerAnswerForQuestion,
   getQuestionAnswers,
+  getRoomAnswers,
   getRoomBundleByPin,
   removePlayer,
   submitPlayerAnswer,
@@ -23,6 +26,12 @@ import {
   loadPlayerSession,
   type PlayerSession,
 } from "@/lib/quizmo/session";
+import { computePodiumStats } from "@/lib/quizmo/stats";
+import {
+  computeTeamStandings,
+  getTeamOption,
+  type TeamStanding,
+} from "@/lib/quizmo/teams";
 import {
   calculateSpeedPoints,
   createRoomChannel,
@@ -32,6 +41,7 @@ import type {
   LeaderboardEntry,
   PodiumPayload,
   QuestionStartPayload,
+  ReactionKind,
   RevealResultsPayload,
 } from "@/lib/realtime/types";
 import { useCountdown } from "@/lib/realtime/use-countdown";
@@ -60,6 +70,8 @@ function buildLeaderboardFromPlayers(players: Player[]): LeaderboardEntry[] {
     streak: player.streak,
     rank: index + 1,
     isBot: player.is_bot,
+    avatar: player.avatar,
+    team: player.team,
   }));
 }
 
@@ -71,6 +83,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
   const [phase, setPhase] = useState<PlayerPhase>("lobby");
   const [activeQuestion, setActiveQuestion] =
     useState<QuestionStartPayload | null>(null);
+  const [pausedRemainingMs, setPausedRemainingMs] = useState<number | null>(null);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [isLocked, setIsLocked] = useState(false);
   const [submittingChoice, setSubmittingChoice] = useState(false);
@@ -80,6 +93,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
   const [leaderboardEntries, setLeaderboardEntries] = useState<
     LeaderboardEntry[]
   >([]);
+  const [teamStandings, setTeamStandings] = useState<TeamStanding[]>([]);
   const [podiumPayload, setPodiumPayload] = useState<PodiumPayload | null>(null);
   const [channelStatus, setChannelStatus] = useState<string>("CONNECTING");
   const [loading, setLoading] = useState(true);
@@ -98,7 +112,8 @@ export function PlayerStage({ pin }: PlayerStageProps) {
   const countdown = useCountdown(
     activeQuestion?.questionStartedAt ?? null,
     activeQuestion?.timerSec ?? 20,
-    phase === "question" && Boolean(activeQuestion)
+    phase === "question" && Boolean(activeQuestion),
+    pausedRemainingMs
   );
 
   // Initial load + mid-game reload recovery
@@ -118,21 +133,26 @@ export function PlayerStage({ pin }: PlayerStageProps) {
           return;
         }
 
-        const stillInRoom = result.players.some(
+        const myPlayer = result.players.find(
           (player) => player.id === existing.playerId
         );
-        if (!stillInRoom) {
+        if (!myPlayer) {
           clearPlayerSession(pin);
           router.replace(`/join?pin=${pin}`);
           return;
         }
 
-        setSession(existing);
+        setSession({
+          ...existing,
+          avatar: myPlayer.avatar,
+          team: myPlayer.team,
+        });
         setBundle(result);
         setPlayers(result.players);
 
         const status = result.room.status;
         const currentQ = result.questions[result.room.current_question_index];
+        const roomTeamMode = Boolean(result.room.team_mode);
 
         if (status === "question" && currentQ && result.room.question_started_at) {
           const hydratedQuestion: QuestionStartPayload = {
@@ -142,6 +162,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
             prompt: currentQ.prompt,
             choices: currentQ.choices,
             timerSec: currentQ.timer_sec,
+            pointsMultiplier: currentQ.points_multiplier === 2 ? 2 : 1,
             questionStartedAt: result.room.question_started_at,
           };
           const existingAnswer = await getPlayerAnswerForQuestion(
@@ -160,27 +181,26 @@ export function PlayerStage({ pin }: PlayerStageProps) {
         } else if (status === "reveal" && currentQ) {
           const answers = await getQuestionAnswers(result.room.id, currentQ.id);
           if (!active) return;
-          const counts: [number, number, number, number] = [0, 0, 0, 0];
+          const counts = Array.from({ length: currentQ.choices.length }, () => 0);
           for (const answer of answers) {
-            if (answer.choice_index >= 0 && answer.choice_index <= 3) {
+            if (answer.choice_index >= 0 && answer.choice_index < counts.length) {
               counts[answer.choice_index] += 1;
             }
           }
           const myAnswer = answers.find(
             (answer) => answer.player_id === existing.playerId
           );
-          const myPlayer = result.players.find(
-            (player) => player.id === existing.playerId
-          );
           const isCorrect =
             myAnswer !== undefined &&
             myAnswer.choice_index === currentQ.correct_index;
+          const multiplier = currentQ.points_multiplier === 2 ? 2 : 1;
           const pts = myAnswer
             ? calculateSpeedPoints(
                 myAnswer.elapsed_ms,
                 currentQ.timer_sec,
                 isCorrect,
-                Math.max(0, (myPlayer?.streak ?? 0) - (isCorrect ? 1 : 0))
+                Math.max(0, myPlayer.streak - (isCorrect ? 1 : 0)),
+                multiplier
               )
             : 0;
 
@@ -191,6 +211,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
             prompt: currentQ.prompt,
             choices: currentQ.choices,
             timerSec: currentQ.timer_sec,
+            pointsMultiplier: multiplier,
             questionStartedAt:
               result.room.question_started_at ?? new Date().toISOString(),
           });
@@ -201,26 +222,49 @@ export function PlayerStage({ pin }: PlayerStageProps) {
             correctIndex: currentQ.correct_index,
             counts,
             totalAnswers: answers.length,
+            pointsMultiplier: multiplier,
             playerOutcomes: {
               [existing.playerId]: {
                 choiceIndex: myAnswer?.choice_index ?? null,
                 isCorrect,
                 pointsAwarded: pts,
-                totalScore: myPlayer?.score ?? 0,
-                streak: myPlayer?.streak ?? 0,
+                totalScore: myPlayer.score,
+                streak: myPlayer.streak,
               },
             },
           });
           setPhase("reveal");
         } else if (status === "leaderboard") {
-          setLeaderboardEntries(buildLeaderboardFromPlayers(result.players));
+          const entries = buildLeaderboardFromPlayers(result.players);
+          setLeaderboardEntries(entries);
+          setTeamStandings(roomTeamMode ? computeTeamStandings(entries) : []);
           setPhase("leaderboard");
         } else if (status === "podium" || status === "ended") {
           const allEntries = buildLeaderboardFromPlayers(result.players);
+          const standings = roomTeamMode ? computeTeamStandings(allEntries) : [];
           setLeaderboardEntries(allEntries);
+          setTeamStandings(standings);
+          let highlights;
+          let playerRecaps;
+          try {
+            const allAnswers = await getRoomAnswers(result.room.id);
+            if (!active) return;
+            const computed = computePodiumStats(
+              result.questions,
+              result.players,
+              allAnswers
+            );
+            highlights = computed.highlights;
+            playerRecaps = computed.playerRecaps;
+          } catch {
+            // Proceed without recap if query fails.
+          }
           setPodiumPayload({
             topThree: allEntries.slice(0, 3),
             allEntries,
+            highlights,
+            playerRecaps,
+            teamStandings: standings.length > 0 ? standings : undefined,
           });
           setPhase("podium");
         } else {
@@ -242,7 +286,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
     };
   }, [pin, router]);
 
-  // Broadcast + Presence + player INSERT subscription
+  // Broadcast + Presence + player INSERT/DELETE subscription
   useEffect(() => {
     if (!bundle || !session) return;
     const supabase = getSupabaseClient();
@@ -254,29 +298,66 @@ export function PlayerStage({ pin }: PlayerStageProps) {
         question_start: (payload) => {
           setActiveQuestion(payload);
           activeQuestionIdRef.current = payload.questionId;
+          setPausedRemainingMs(null);
           setSelectedChoice(null);
           setIsLocked(false);
           setSubmitError(null);
           setRevealPayload(null);
           setPhase("question");
         },
+        timer_pause: (payload) => {
+          if (payload.questionId !== activeQuestionIdRef.current) return;
+          if (payload.paused) {
+            setPausedRemainingMs(payload.remainingMs);
+          } else {
+            setPausedRemainingMs(null);
+            if (payload.questionStartedAt) {
+              setActiveQuestion((prev) =>
+                prev
+                  ? { ...prev, questionStartedAt: payload.questionStartedAt! }
+                  : prev
+              );
+            }
+          }
+        },
+        room_settings: (payload) => {
+          if (payload.playerTeams) {
+            setPlayers((prev) =>
+              prev.map((p) => ({
+                ...p,
+                team:
+                  p.id in payload.playerTeams!
+                    ? payload.playerTeams![p.id] ?? null
+                    : p.team,
+              }))
+            );
+            if (session.playerId in payload.playerTeams) {
+              const nextTeam = payload.playerTeams[session.playerId] ?? null;
+              setSession((prev) => (prev ? { ...prev, team: nextTeam } : prev));
+            }
+          }
+        },
         answer_lock: (payload) => {
           if (payload.questionId === activeQuestionIdRef.current) {
+            setPausedRemainingMs(null);
             setIsLocked(true);
           }
         },
         reveal_results: (payload) => {
+          setPausedRemainingMs(null);
           setRevealPayload(payload);
           setIsLocked(true);
           setPhase("reveal");
         },
         leaderboard: (payload) => {
           setLeaderboardEntries(payload.entries);
+          setTeamStandings(payload.teamStandings ?? []);
           setPhase("leaderboard");
         },
         podium: (payload) => {
           setPodiumPayload(payload);
           setLeaderboardEntries(payload.allEntries);
+          setTeamStandings(payload.teamStandings ?? []);
           setPhase("podium");
         },
         player_removed: (payload) => {
@@ -386,7 +467,14 @@ export function PlayerStage({ pin }: PlayerStageProps) {
 
   async function handleSelectChoice(choiceIndex: number) {
     if (!bundle || !session || !activeQuestion) return;
-    if (isLocked || submittingChoice || countdown.isExpired) return;
+    if (
+      isLocked ||
+      submittingChoice ||
+      pausedRemainingMs !== null ||
+      countdown.isExpired
+    ) {
+      return;
+    }
 
     setSelectedChoice(choiceIndex);
     setIsLocked(true);
@@ -418,6 +506,16 @@ export function PlayerStage({ pin }: PlayerStageProps) {
     } finally {
       setSubmittingChoice(false);
     }
+  }
+
+  function handleSendReaction(kind: ReactionKind) {
+    if (!session) return;
+    void channelRef.current?.broadcast("reaction", {
+      id: crypto.randomUUID(),
+      playerId: session.playerId,
+      nickname: session.nickname,
+      kind,
+    });
   }
 
   async function handleLeave() {
@@ -460,7 +558,15 @@ export function PlayerStage({ pin }: PlayerStageProps) {
     );
   }, [leaderboardEntries, session]);
 
-  const inputDisabled = isLocked || submittingChoice || countdown.isExpired;
+  const myRecap = useMemo(() => {
+    if (!podiumPayload?.playerRecaps || !session) return null;
+    return podiumPayload.playerRecaps[session.playerId] ?? null;
+  }, [podiumPayload, session]);
+
+  const myTeamMeta = getTeamOption(session?.team ?? null);
+  const isTimerPaused = pausedRemainingMs !== null;
+  const inputDisabled =
+    isLocked || submittingChoice || isTimerPaused || countdown.isExpired;
 
   return (
     <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-transparent text-ink">
@@ -517,10 +623,22 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   <p className={`text-base font-bold ${isConnected ? "text-red" : "text-ink/70"}`}>
                     {isConnected ? "You're in" : "Connecting..."}
                   </p>
-                  <h1 className="font-expanded mt-2 text-3xl leading-tight text-ink break-words">
-                    {session.nickname}
-                  </h1>
-                  <p className="mt-3 text-base font-medium text-ink">
+                  <div className="mt-3 flex items-center gap-3">
+                    <PlayerAvatar avatar={session.avatar} size="lg" />
+                    <div className="min-w-0">
+                      <h1 className="font-expanded text-3xl leading-tight text-ink break-words">
+                        {session.nickname}
+                      </h1>
+                      {myTeamMeta ? (
+                        <span
+                          className={`mt-1 inline-flex items-center rounded-[6px] px-2.5 py-0.5 text-sm font-bold ${myTeamMeta.badgeBg} ${myTeamMeta.badgeText}`}
+                        >
+                          Team {myTeamMeta.label}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <p className="mt-4 text-base font-medium text-ink">
                     {bundle.quiz.title} ·{" "}
                     <span className="tabular-nums">
                       {bundle.questions.length}{" "}
@@ -531,6 +649,8 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                     Waiting for the host to start.
                   </p>
                 </section>
+
+                <ReactionBar onSend={handleSendReaction} disabled={!isConnected} />
 
                 <section className="bg-surface p-6">
                   <div className="flex items-baseline justify-between border-b-2 border-ink/15 pb-3">
@@ -543,20 +663,31 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   <ul className="divide-y-2 divide-ink/10">
                     {players.map((player) => {
                       const isSelf = player.id === session.playerId;
+                      const pTeam = getTeamOption(player.team);
                       return (
                         <li
                           key={player.id}
-                          className="flex items-baseline justify-between gap-3 py-3"
+                          className="flex items-center justify-between gap-3 py-3"
                         >
-                          <span className="text-base font-bold text-ink">
-                            {player.nickname}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <PlayerAvatar avatar={player.avatar} size="sm" />
+                            <span className="truncate text-base font-bold text-ink">
+                              {player.nickname}
+                            </span>
+                            {pTeam ? (
+                              <span
+                                className={`inline-flex shrink-0 items-center rounded-[6px] px-2 py-0.5 text-xs font-bold ${pTeam.badgeBg} ${pTeam.badgeText}`}
+                              >
+                                {pTeam.label}
+                              </span>
+                            ) : null}
+                          </div>
                           {isSelf ? (
-                            <span className="text-base font-semibold text-blue">
+                            <span className="shrink-0 text-base font-semibold text-blue">
                               You
                             </span>
                           ) : player.is_bot ? (
-                            <span className="text-base text-ink/65">Bot</span>
+                            <span className="shrink-0 text-base text-ink/65">Bot</span>
                           ) : null}
                         </li>
                       );
@@ -579,9 +710,16 @@ export function PlayerStage({ pin }: PlayerStageProps) {
             {phase === "question" && activeQuestion ? (
               <div className="flex flex-1 flex-col gap-5">
                 <div className="flex items-center justify-between gap-4">
-                  <span className="font-expanded text-lg text-ink tabular-nums">
-                    Question {activeQuestion.index + 1} of {activeQuestion.total}
-                  </span>
+                  <div className="space-y-1">
+                    <span className="font-expanded block text-lg text-ink tabular-nums">
+                      Question {activeQuestion.index + 1} of {activeQuestion.total}
+                    </span>
+                    {activeQuestion.pointsMultiplier === 2 ? (
+                      <span className="inline-flex items-center rounded-[6px] bg-ink px-2 py-0.5 text-sm font-bold text-bg">
+                        2× Double points
+                      </span>
+                    ) : null}
+                  </div>
 
                   <CountdownRing
                     progress={countdown.progress}
@@ -597,6 +735,15 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   </h1>
                 </section>
 
+                {isTimerPaused ? (
+                  <div
+                    role="status"
+                    className="border-l-4 border-blue bg-surface px-4 py-3 text-base font-bold text-blue"
+                  >
+                    Timer paused by host.
+                  </div>
+                ) : null}
+
                 {submitError ? (
                   <div
                     role="alert"
@@ -610,6 +757,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                 <div className="grid gap-3">
                   {activeQuestion.choices.map((choice, index) => {
                     const isSelected = selectedChoice === index;
+                    const isTF = activeQuestion.choices.length === 2;
                     return (
                       <button
                         key={index}
@@ -617,7 +765,9 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                         onClick={() => void handleSelectChoice(index)}
                         disabled={inputDisabled}
                         aria-pressed={isSelected}
-                        className={`flex min-h-[60px] w-full items-center gap-3.5 rounded-[6px] px-4 py-3 text-left text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                        className={`flex w-full items-center gap-3.5 rounded-[6px] px-4 py-3 text-left text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                          isTF ? "min-h-[68px]" : "min-h-[60px]"
+                        } ${
                           isSelected
                             ? "cursor-default border-2 border-blue bg-blue text-surface"
                             : inputDisabled
@@ -632,7 +782,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                               : "bg-bg text-ink"
                           }`}
                         >
-                          {CHOICE_LABELS[index]}
+                          {CHOICE_LABELS[index] ?? String(index + 1)}
                         </span>
                         <span className="leading-snug">{choice}</span>
                       </button>
@@ -641,11 +791,13 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                 </div>
 
                 <p className="mt-auto text-center text-base font-medium text-ink">
-                  {isLocked && selectedChoice !== null
-                    ? "Answer locked. Waiting for everyone else."
-                    : countdown.isExpired
-                      ? "Time's up. Waiting for the answer."
-                      : "Tap an answer."}
+                  {isTimerPaused
+                    ? "Waiting for the host to resume."
+                    : isLocked && selectedChoice !== null
+                      ? "Answer locked. Waiting for everyone else."
+                      : countdown.isExpired
+                        ? "Time's up. Waiting for the answer."
+                        : "Tap an answer."}
                 </p>
               </div>
             ) : null}
@@ -655,11 +807,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
               <div className="flex flex-1 flex-col gap-5">
                 <section
                   role="status"
-                  className={`flex flex-col items-center gap-2 p-6 text-center ${
-                    myOutcome?.isCorrect
-                      ? "border-2 border-ink bg-surface"
-                      : "border-2 border-ink bg-surface"
-                  }`}
+                  className="flex flex-col items-center gap-2 border-2 border-ink bg-surface p-6 text-center"
                 >
                   {myOutcome?.isCorrect ? (
                     <Check className="h-9 w-9 text-ink" strokeWidth={2.5} />
@@ -681,6 +829,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
 
                   <p className="text-lg font-bold text-ink tabular-nums">
                     +{(myOutcome?.pointsAwarded ?? 0).toLocaleString()} pts
+                    {revealPayload.pointsMultiplier === 2 ? " (2×)" : ""}
                     {myOutcome && myOutcome.streak >= 2
                       ? ` · ${myOutcome.streak} in a row`
                       : ""}
@@ -730,6 +879,7 @@ export function PlayerStage({ pin }: PlayerStageProps) {
 
                 <LeaderboardView
                   entries={leaderboardEntries}
+                  teamStandings={teamStandings}
                   highlightPlayerId={session.playerId}
                   title="Scores"
                 />
@@ -752,12 +902,44 @@ export function PlayerStage({ pin }: PlayerStageProps) {
                   </p>
                 </div>
 
+                {myRecap ? (
+                  <section
+                    aria-label="Your recap"
+                    className="grid grid-cols-3 gap-3 bg-surface p-5 text-center"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-ink/70">Accuracy</p>
+                      <p className="font-expanded mt-1 text-2xl text-ink tabular-nums">
+                        {myRecap.correctCount}/{myRecap.totalQuestions}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-ink/70">Avg time</p>
+                      <p className="font-expanded mt-1 text-2xl text-ink tabular-nums">
+                        {myRecap.avgElapsedMs !== null
+                          ? `${(myRecap.avgElapsedMs / 1000).toFixed(1)}s`
+                          : "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-ink/70">Best streak</p>
+                      <p className="font-expanded mt-1 text-2xl text-ink tabular-nums">
+                        {myRecap.bestStreak}
+                      </p>
+                    </div>
+                  </section>
+                ) : null}
+
                 <PodiumView
                   topThree={podiumPayload.topThree}
                   allEntries={podiumPayload.allEntries}
                   highlightPlayerId={session.playerId}
+                  highlights={podiumPayload.highlights}
+                  teamStandings={teamStandings}
                   compact
                 />
+
+                <ReactionBar onSend={handleSendReaction} disabled={!isConnected} />
 
                 <div className="mt-auto flex flex-col gap-3">
                   <Link

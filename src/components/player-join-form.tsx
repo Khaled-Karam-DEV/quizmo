@@ -1,16 +1,23 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle } from "lucide-react";
+import { PlayerAvatar } from "@/components/player-avatar";
 import { StageHeader } from "@/components/stage-header";
 import { getRoomBundleByPin, joinRoomAsPlayer } from "@/lib/quizmo/api";
+import { AVATAR_OPTIONS, type AvatarId } from "@/lib/quizmo/avatars";
 import {
   formatPin,
   normalizePin,
   savePlayerSession,
 } from "@/lib/quizmo/session";
+import {
+  pickBalancedTeam,
+  TEAM_OPTIONS,
+  type TeamId,
+} from "@/lib/quizmo/teams";
 
 interface PlayerJoinFormProps {
   initialPin: string;
@@ -20,15 +27,38 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
   const router = useRouter();
   const [pin, setPin] = useState(initialPin);
   const [nickname, setNickname] = useState("");
+  const [avatar, setAvatar] = useState<AvatarId>("ring");
+  const [teamMode, setTeamMode] = useState(false);
+  const [preferredTeam, setPreferredTeam] = useState<TeamId | "auto">("auto");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const normalizedPin = normalizePin(pin);
+
+  useEffect(() => {
+    if (normalizedPin.length !== 6) {
+      return;
+    }
+    let active = true;
+    getRoomBundleByPin(normalizedPin)
+      .then((bundle) => {
+        if (!active || !bundle) return;
+        setTeamMode(Boolean(bundle.room.team_mode));
+      })
+      .catch(() => {
+        // Ignore preview lookup errors; submit handles validation.
+      });
+    return () => {
+      active = false;
+    };
+  }, [normalizedPin]);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedPin = normalizePin(pin);
+    const digits = normalizePin(pin);
     const trimmedNickname = nickname.trim();
 
-    if (normalizedPin.length !== 6) {
+    if (digits.length !== 6) {
       setError("Enter all 6 digits of the PIN.");
       return;
     }
@@ -41,7 +71,7 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
     setSubmitting(true);
 
     try {
-      const bundle = await getRoomBundleByPin(normalizedPin);
+      const bundle = await getRoomBundleByPin(digits);
       if (!bundle) {
         setError("No game with that PIN. Check the host's screen and try again.");
         setSubmitting(false);
@@ -52,13 +82,31 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
         setSubmitting(false);
         return;
       }
+      if (bundle.room.is_locked) {
+        setError("This room is locked by the host.");
+        setSubmitting(false);
+        return;
+      }
 
-      const player = await joinRoomAsPlayer(bundle.room.id, trimmedNickname);
+      const assignedTeam = bundle.room.team_mode
+        ? pickBalancedTeam(
+            bundle.players,
+            preferredTeam === "auto" ? null : preferredTeam
+          )
+        : null;
+
+      const player = await joinRoomAsPlayer(bundle.room.id, trimmedNickname, {
+        avatar,
+        team: assignedTeam,
+      });
+
       savePlayerSession({
         playerId: player.id,
         roomId: bundle.room.id,
         pin: bundle.room.pin,
         nickname: player.nickname,
+        avatar: player.avatar,
+        team: player.team,
         joinedAt: player.joined_at,
       });
 
@@ -108,7 +156,9 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
                 maxLength={12}
                 value={formatPin(pin)}
                 onChange={(event) => {
-                  setPin(normalizePin(event.target.value));
+                  const next = normalizePin(event.target.value);
+                  setPin(next);
+                  if (next.length < 6) setTeamMode(false);
                   if (error) setError(null);
                 }}
                 aria-invalid={error ? "true" : "false"}
@@ -136,6 +186,73 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
                 className="min-h-14 w-full rounded-[6px] border-2 border-ink bg-surface px-4 text-lg font-medium text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
               />
             </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-base font-bold text-ink">
+                Pick a mark
+              </legend>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {AVATAR_OPTIONS.map((option) => {
+                  const selected = avatar === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-label={option.label}
+                      aria-pressed={selected}
+                      onClick={() => setAvatar(option.id)}
+                      className={`flex min-h-12 cursor-pointer items-center justify-center rounded-[6px] border-2 p-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                        selected
+                          ? "border-blue bg-blue/10"
+                          : "border-ink/20 bg-surface hover:border-ink"
+                      }`}
+                    >
+                      <PlayerAvatar avatar={option.id} size="md" />
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            {teamMode ? (
+              <fieldset className="space-y-2">
+                <legend className="text-base font-bold text-ink">
+                  Pick a team
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={preferredTeam === "auto"}
+                    onClick={() => setPreferredTeam("auto")}
+                    className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                      preferredTeam === "auto"
+                        ? "border-ink bg-ink text-surface"
+                        : "border-ink/25 bg-surface text-ink hover:border-ink"
+                    }`}
+                  >
+                    Auto
+                  </button>
+                  {TEAM_OPTIONS.map((option) => {
+                    const selected = preferredTeam === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setPreferredTeam(option.id)}
+                        className={`min-h-11 cursor-pointer rounded-[6px] border-2 px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
+                          selected
+                            ? `${option.badgeBg} ${option.badgeText} ${option.borderClass}`
+                            : "border-ink/25 bg-surface text-ink hover:border-ink"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            ) : null}
 
             {error ? (
               <div

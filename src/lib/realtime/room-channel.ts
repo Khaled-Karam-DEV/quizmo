@@ -19,6 +19,9 @@ const ROOM_BROADCAST_EVENTS: RoomBroadcastEvent[] = [
   "leaderboard",
   "podium",
   "player_removed",
+  "reaction",
+  "timer_pause",
+  "room_settings",
 ];
 
 export type RoomBroadcastHandlers = {
@@ -160,12 +163,14 @@ export function getRemainingMs(
 
 /**
  * Speed-weighted scoring helper (max 1,000 base points + small capped streak bonus).
+ * Optional `multiplier` supports 2× Double Points questions.
  */
 export function calculateSpeedPoints(
   elapsedMs: number,
   timerSec: number,
   isCorrect: boolean,
-  streak: number = 0
+  streak: number = 0,
+  multiplier: number = 1
 ): number {
   if (!isCorrect || timerSec <= 0) return 0;
   const totalMs = timerSec * 1000;
@@ -173,5 +178,6 @@ export function calculateSpeedPoints(
   const speedRatio = 1 - clampedElapsed / totalMs;
   const basePoints = Math.round(500 + 500 * speedRatio);
   const streakBonus = Math.min(Math.max(0, streak), 5) * 40;
-  return basePoints + streakBonus;
+  const factor = multiplier === 2 ? 2 : 1;
+  return (basePoints + streakBonus) * factor;
 }

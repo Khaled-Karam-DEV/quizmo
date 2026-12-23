@@ -17,12 +17,14 @@ export interface CountdownState {
 export function useCountdown(
   startedAt: string | null,
   timerSec: number,
-  active: boolean
+  active: boolean,
+  pausedRemainingMs: number | null = null
 ): CountdownState {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const isPaused = pausedRemainingMs !== null;
 
   useEffect(() => {
-    if (!active || !startedAt) return;
+    if (!active || !startedAt || isPaused) return;
     const id = window.setInterval(() => {
       setNowMs(Date.now());
     }, 100);
@@ -30,16 +32,18 @@ export function useCountdown(
     return () => {
       window.clearInterval(id);
     };
-  }, [active, startedAt]);
+  }, [active, isPaused, startedAt]);
 
   const totalMs = Math.max(0, timerSec * 1000);
-  const remainingMs = startedAt
-    ? getRemainingMs(startedAt, timerSec, nowMs)
-    : totalMs;
+  const remainingMs = isPaused
+    ? Math.max(0, Math.min(totalMs, pausedRemainingMs))
+    : startedAt
+      ? getRemainingMs(startedAt, timerSec, nowMs)
+      : totalMs;
   const remainingSec = Math.ceil(remainingMs / 1000);
   const progress =
     totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
-  const isExpired = Boolean(startedAt) && remainingMs <= 0;
+  const isExpired = !isPaused && Boolean(startedAt) && remainingMs <= 0;
 
   return {
     remainingMs,

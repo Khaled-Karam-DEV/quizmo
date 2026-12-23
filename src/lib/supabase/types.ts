@@ -14,7 +14,7 @@ export type RoomStatus =
   | "podium"
   | "ended";
 
-export type ChoiceTuple = [string, string, string, string];
+export type ChoiceTuple = string[];
 
 export interface Database {
   public: {
@@ -52,6 +52,7 @@ export interface Database {
           choices: ChoiceTuple;
           correct_index: number;
           timer_sec: number;
+          points_multiplier: number;
         };
         Insert: {
           id?: string;
@@ -61,6 +62,7 @@ export interface Database {
           choices: ChoiceTuple;
           correct_index: number;
           timer_sec?: number;
+          points_multiplier?: number;
         };
         Update: {
           id?: string;
@@ -70,6 +72,7 @@ export interface Database {
           choices?: ChoiceTuple;
           correct_index?: number;
           timer_sec?: number;
+          points_multiplier?: number;
         };
         Relationships: [
           {
@@ -90,6 +93,8 @@ export interface Database {
           current_question_index: number;
           question_started_at: string | null;
           is_demo: boolean;
+          is_locked: boolean;
+          team_mode: boolean;
           created_at: string;
         };
         Insert: {
@@ -100,6 +105,8 @@ export interface Database {
           current_question_index?: number;
           question_started_at?: string | null;
           is_demo?: boolean;
+          is_locked?: boolean;
+          team_mode?: boolean;
           created_at?: string;
         };
         Update: {
@@ -110,6 +117,8 @@ export interface Database {
           current_question_index?: number;
           question_started_at?: string | null;
           is_demo?: boolean;
+          is_locked?: boolean;
+          team_mode?: boolean;
           created_at?: string;
         };
         Relationships: [
@@ -130,6 +139,8 @@ export interface Database {
           score: number;
           streak: number;
           is_bot: boolean;
+          avatar: string;
+          team: string | null;
           joined_at: string;
         };
         Insert: {
@@ -139,6 +150,8 @@ export interface Database {
           score?: number;
           streak?: number;
           is_bot?: boolean;
+          avatar?: string;
+          team?: string | null;
           joined_at?: string;
         };
         Update: {
@@ -148,6 +161,8 @@ export interface Database {
           score?: number;
           streak?: number;
           is_bot?: boolean;
+          avatar?: string;
+          team?: string | null;
           joined_at?: string;
         };
         Relationships: [

@@ -8,6 +8,7 @@ import type {
   Room,
   RoomStatus,
 } from "@/lib/supabase/types";
+import { normalizeAvatarId } from "./avatars";
 import { normalizePin } from "./session";
 import { TOPIC_RUN_PREFIX } from "./topics";
 
@@ -25,6 +26,7 @@ export interface CreateQuestionInput {
   choices: ChoiceTuple;
   correctIndex: number;
   timerSec: number;
+  pointsMultiplier?: number;
 }
 
 export interface CreateQuizInput {
@@ -111,9 +113,10 @@ export async function createQuizWithQuestions(
     quiz_id: quiz.id,
     order_index: index,
     prompt: question.prompt.trim(),
-    choices: question.choices.map((choice) => choice.trim()) as ChoiceTuple,
+    choices: question.choices.map((choice) => choice.trim()),
     correct_index: question.correctIndex,
     timer_sec: question.timerSec,
+    points_multiplier: question.pointsMultiplier === 2 ? 2 : 1,
   }));
 
   const { data: questions, error: questionsError } = await supabase
@@ -124,6 +127,94 @@ export async function createQuizWithQuestions(
 
   if (questionsError || !questions) {
     throw new Error(questionsError?.message ?? "Failed to save quiz questions.");
+  }
+
+  return { quiz, questions };
+}
+
+/**
+ * Loads a single quiz and its ordered questions for editing in the builder.
+ */
+export async function getQuizWithQuestions(
+  quizId: string
+): Promise<{ quiz: Quiz; questions: Question[] } | null> {
+  const supabase = getSupabaseClient();
+  const [quizResult, questionsResult] = await Promise.all([
+    supabase.from("quizzes").select("*").eq("id", quizId).maybeSingle(),
+    supabase
+      .from("questions")
+      .select("*")
+      .eq("quiz_id", quizId)
+      .order("order_index", { ascending: true }),
+  ]);
+
+  if (quizResult.error) {
+    throw new Error(quizResult.error.message);
+  }
+  if (!quizResult.data) {
+    return null;
+  }
+  if (questionsResult.error) {
+    throw new Error(questionsResult.error.message);
+  }
+
+  return {
+    quiz: quizResult.data,
+    questions: questionsResult.data ?? [],
+  };
+}
+
+/**
+ * Updates a custom quiz (`is_demo = false`) and replaces its ordered questions.
+ */
+export async function updateQuizWithQuestions(
+  quizId: string,
+  input: CreateQuizInput
+): Promise<{ quiz: Quiz; questions: Question[] }> {
+  const supabase = getSupabaseClient();
+
+  const { data: quiz, error: quizError } = await supabase
+    .from("quizzes")
+    .update({
+      title: input.title.trim(),
+      description: input.description?.trim() || null,
+    })
+    .eq("id", quizId)
+    .eq("is_demo", false)
+    .select("*")
+    .single();
+
+  if (quizError || !quiz) {
+    throw new Error(quizError?.message ?? "Could not update quiz.");
+  }
+
+  const { error: deleteError } = await supabase
+    .from("questions")
+    .delete()
+    .eq("quiz_id", quizId);
+
+  if (deleteError) {
+    throw new Error(deleteError.message ?? "Could not update quiz questions.");
+  }
+
+  const questionRows = input.questions.map((question, index) => ({
+    quiz_id: quizId,
+    order_index: index,
+    prompt: question.prompt.trim(),
+    choices: question.choices.map((choice) => choice.trim()),
+    correct_index: question.correctIndex,
+    timer_sec: question.timerSec,
+    points_multiplier: question.pointsMultiplier === 2 ? 2 : 1,
+  }));
+
+  const { data: questions, error: insertError } = await supabase
+    .from("questions")
+    .insert(questionRows)
+    .select("*")
+    .order("order_index", { ascending: true });
+
+  if (insertError || !questions) {
+    throw new Error(insertError?.message ?? "Could not save updated questions.");
   }
 
   return { quiz, questions };
@@ -151,10 +242,11 @@ export async function deleteCustomQuiz(quizId: string): Promise<void> {
  */
 export async function createRoom(
   quizId: string,
-  options?: { isDemo?: boolean }
+  options?: { isDemo?: boolean; teamMode?: boolean }
 ): Promise<Room> {
   const supabase = getSupabaseClient();
   const isDemo = Boolean(options?.isDemo);
+  const teamMode = Boolean(options?.teamMode);
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const pin = generateSixDigitPin();
@@ -166,6 +258,8 @@ export async function createRoom(
         status: "lobby",
         current_question_index: 0,
         is_demo: isDemo,
+        is_locked: false,
+        team_mode: teamMode,
       })
       .select("*")
       .single();
@@ -281,7 +375,8 @@ export async function getRoomBundleByPin(pin: string): Promise<RoomBundle | null
  */
 export async function joinRoomAsPlayer(
   roomId: string,
-  nickname: string
+  nickname: string,
+  options?: { avatar?: string; team?: string | null }
 ): Promise<Player> {
   const trimmed = nickname.trim();
   if (!trimmed) {
@@ -295,6 +390,8 @@ export async function joinRoomAsPlayer(
       room_id: roomId,
       nickname: trimmed.slice(0, 28),
       is_bot: false,
+      avatar: normalizeAvatarId(options?.avatar),
+      team: options?.team ?? null,
     })
     .select("*")
     .single();
@@ -310,6 +407,8 @@ export interface RoomStatePatch {
   status?: RoomStatus;
   current_question_index?: number;
   question_started_at?: string | null;
+  is_locked?: boolean;
+  team_mode?: boolean;
 }
 
 /**
@@ -438,20 +537,57 @@ export async function updatePlayerScoreAndStreak(
 }
 
 /**
+ * Fetches all locked answers for an entire room (used for podium highlights and player recaps).
+ */
+export async function getRoomAnswers(roomId: string): Promise<Answer[]> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from("answers")
+    .select("*")
+    .eq("room_id", roomId);
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to load room answers.");
+  }
+
+  return data ?? [];
+}
+
+/**
+ * Updates a player's assigned team.
+ */
+export async function updatePlayerTeam(
+  playerId: string,
+  team: string | null
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase
+    .from("players")
+    .update({ team })
+    .eq("id", playerId);
+
+  if (error) {
+    throw new Error(error.message ?? "Failed to update player team.");
+  }
+}
+
+/**
  * Inserts simulated bot players (`is_bot: true`) into a live room.
  */
 export async function insertDemoBots(
   roomId: string,
-  nicknames: string[]
+  profiles: Array<{ nickname: string; avatar?: string; team?: string | null }>
 ): Promise<Player[]> {
-  if (nicknames.length === 0) return [];
+  if (profiles.length === 0) return [];
   const supabase = getSupabaseClient();
-  const rows = nicknames.map((nickname) => ({
+  const rows = profiles.map((profile) => ({
     room_id: roomId,
-    nickname: nickname.trim().slice(0, 28),
+    nickname: profile.nickname.trim().slice(0, 28),
     score: 0,
     streak: 0,
     is_bot: true,
+    avatar: normalizeAvatarId(profile.avatar),
+    team: profile.team ?? null,
   }));
 
   const { data, error } = await supabase

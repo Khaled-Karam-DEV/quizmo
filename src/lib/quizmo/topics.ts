@@ -1,5 +1,52 @@
 export const TOPIC_RUN_PREFIX = "[topic-run] ";
 
+export type QuizDifficulty = "easy" | "medium" | "hard";
+
+export interface DifficultyOption {
+  id: QuizDifficulty;
+  label: string;
+}
+
+export const DIFFICULTY_OPTIONS: readonly DifficultyOption[] = [
+  { id: "easy", label: "Easy" },
+  { id: "medium", label: "Medium" },
+  { id: "hard", label: "Hard" },
+];
+
+export function normalizeDifficulty(value?: string | null): QuizDifficulty {
+  if (value === "easy" || value === "medium" || value === "hard") {
+    return value;
+  }
+  return "medium";
+}
+
+export function encodeTopicRunDescription(
+  topic: string,
+  difficulty: QuizDifficulty,
+  description: string = ""
+): string {
+  const safeTopic = topic.trim().replace(/\|/g, " ").slice(0, 120);
+  const safeDesc = description.trim().slice(0, 140);
+  return `${TOPIC_RUN_PREFIX}${difficulty}|${safeTopic}${safeDesc ? `|${safeDesc}` : ""}`;
+}
+
+export function parseTopicRunDescription(
+  description: string | null | undefined
+): { topic: string; difficulty: QuizDifficulty } | null {
+  if (!description || !description.startsWith(TOPIC_RUN_PREFIX)) {
+    return null;
+  }
+  const rest = description.slice(TOPIC_RUN_PREFIX.length);
+  const parts = rest.split("|");
+  if (parts.length < 2) {
+    return null;
+  }
+  const difficulty = normalizeDifficulty(parts[0]);
+  const topic = parts[1].trim();
+  if (!topic) return null;
+  return { topic, difficulty };
+}
+
 export interface FeaturedQuizCard {
   id: string;
   title: string;
