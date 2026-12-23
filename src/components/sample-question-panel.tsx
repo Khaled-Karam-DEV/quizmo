@@ -195,12 +195,15 @@ export function SampleQuestionPanel() {
           let styleClasses =
             "bg-surface text-ink border-2 border-ink/20 hover:border-ink hover:bg-bg/25 cursor-pointer";
 
-          if (isPicked) {
+          if (isPicked && isCorrect) {
             styleClasses =
-              "bg-blue text-surface border-2 border-blue cursor-default";
+              "bg-ink text-surface border-2 border-ink cursor-default";
+          } else if (isPicked && !isCorrect) {
+            styleClasses =
+              "bg-red text-surface border-2 border-red cursor-default";
           } else if (showCorrectOutline) {
             styleClasses =
-              "bg-bg/40 text-ink border-2 border-ink cursor-default";
+              "bg-bg/50 text-ink border-2 border-ink cursor-default";
           } else if (isLocked) {
             styleClasses =
               "bg-surface text-ink/55 border-2 border-ink/10 cursor-default";
@@ -218,11 +221,13 @@ export function SampleQuestionPanel() {
               <span className="flex min-w-0 items-center gap-3">
                 <span
                   className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] font-bold ${
-                    isPicked
-                      ? "bg-surface text-blue"
-                      : showCorrectOutline
-                        ? "bg-ink text-surface"
-                        : "bg-bg text-ink"
+                    isPicked && isCorrect
+                      ? "bg-bg-start text-ink"
+                      : isPicked && !isCorrect
+                        ? "bg-surface text-red"
+                        : showCorrectOutline
+                          ? "bg-ink text-surface"
+                          : "bg-bg text-ink"
                   }`}
                 >
                   {CHOICE_LETTERS[index]}
