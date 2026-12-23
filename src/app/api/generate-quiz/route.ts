@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+  checkAndRecordGenerationUsage,
+  extractClientIp,
+  hashClientIdentifier,
+} from "@/lib/quizmo/rate-limit";
 
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
@@ -77,6 +82,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const clientHash = hashClientIdentifier(extractClientIp(request));
+  const usage = await checkAndRecordGenerationUsage(clientHash, topic);
+  if (!usage.allowed) {
+    return NextResponse.json(
+      { error: usage.message },
+      {
+        status: 429,
+        headers: { "Retry-After": String(usage.retryAfterSec) },
+      }
+    );
+  }
+
   const requestedCount =
     typeof body.count === "number" ? Math.round(body.count) : 5;
   const count = ALLOWED_COUNTS.has(requestedCount) ? requestedCount : 5;
@@ -126,6 +143,7 @@ export async function POST(request: Request) {
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: difficulty === "hard" ? 0.75 : 0.7,
+          maxOutputTokens: 1600,
           responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT",

@@ -230,6 +230,27 @@ export interface Database {
           },
         ];
       };
+      ai_generation_logs: {
+        Row: {
+          id: string;
+          client_hash: string;
+          topic: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          client_hash: string;
+          topic: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          client_hash?: string;
+          topic?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
