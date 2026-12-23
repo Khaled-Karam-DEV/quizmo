@@ -8,7 +8,7 @@ import type {
   Room,
   RoomStatus,
 } from "@/lib/supabase/types";
-import { normalizeAvatarId } from "./avatars";
+import { getAvatarByJoinIndex, normalizeAvatarId } from "./avatars";
 import { normalizePin } from "./session";
 import { TOPIC_RUN_PREFIX } from "./topics";
 
@@ -376,7 +376,7 @@ export async function getRoomBundleByPin(pin: string): Promise<RoomBundle | null
 export async function joinRoomAsPlayer(
   roomId: string,
   nickname: string,
-  options?: { avatar?: string; team?: string | null }
+  options?: { avatar?: string; joinIndex?: number; team?: string | null }
 ): Promise<Player> {
   const trimmed = nickname.trim();
   if (!trimmed) {
@@ -384,13 +384,27 @@ export async function joinRoomAsPlayer(
   }
 
   const supabase = getSupabaseClient();
+  let avatarId: string;
+
+  if (options?.avatar) {
+    avatarId = normalizeAvatarId(options.avatar);
+  } else if (typeof options?.joinIndex === "number") {
+    avatarId = getAvatarByJoinIndex(options.joinIndex).id;
+  } else {
+    const { count } = await supabase
+      .from("players")
+      .select("id", { count: "exact", head: true })
+      .eq("room_id", roomId);
+    avatarId = getAvatarByJoinIndex(count ?? 0).id;
+  }
+
   const { data: player, error } = await supabase
     .from("players")
     .insert({
       room_id: roomId,
       nickname: trimmed.slice(0, 28),
       is_bot: false,
-      avatar: normalizeAvatarId(options?.avatar),
+      avatar: avatarId,
       team: options?.team ?? null,
     })
     .select("*")
@@ -576,17 +590,20 @@ export async function updatePlayerTeam(
  */
 export async function insertDemoBots(
   roomId: string,
-  profiles: Array<{ nickname: string; avatar?: string; team?: string | null }>
+  profiles: Array<{ nickname: string; avatar?: string; team?: string | null }>,
+  startIndex: number = 0
 ): Promise<Player[]> {
   if (profiles.length === 0) return [];
   const supabase = getSupabaseClient();
-  const rows = profiles.map((profile) => ({
+  const rows = profiles.map((profile, idx) => ({
     room_id: roomId,
     nickname: profile.nickname.trim().slice(0, 28),
     score: 0,
     streak: 0,
     is_bot: true,
-    avatar: normalizeAvatarId(profile.avatar),
+    avatar: profile.avatar
+      ? normalizeAvatarId(profile.avatar, startIndex + idx)
+      : getAvatarByJoinIndex(startIndex + idx).id,
     team: profile.team ?? null,
   }));
 

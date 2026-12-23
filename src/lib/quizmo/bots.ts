@@ -8,15 +8,15 @@ export interface DemoBotProfile {
 }
 
 export const DEMO_BOT_PROFILES: DemoBotProfile[] = [
-  { nickname: "Maya", avatar: "cream", accuracy: 0.82, speedFactor: 0.22 },
-  { nickname: "Tariq", avatar: "sand", accuracy: 0.74, speedFactor: 0.34 },
-  { nickname: "Nadia", avatar: "peach", accuracy: 0.68, speedFactor: 0.48 },
-  { nickname: "Devon", avatar: "ink-cream", accuracy: 0.58, speedFactor: 0.62 },
+  { nickname: "Maya", avatar: "butter", accuracy: 0.82, speedFactor: 0.22 },
+  { nickname: "Tariq", avatar: "apricot", accuracy: 0.74, speedFactor: 0.34 },
+  { nickname: "Nadia", avatar: "coral", accuracy: 0.68, speedFactor: 0.48 },
+  { nickname: "Devon", avatar: "red", accuracy: 0.58, speedFactor: 0.62 },
 ];
 
 const DEFAULT_BOT_PROFILE: DemoBotProfile = {
   nickname: "Bot",
-  avatar: "paper",
+  avatar: "ink",
   accuracy: 0.65,
   speedFactor: 0.45,
 };

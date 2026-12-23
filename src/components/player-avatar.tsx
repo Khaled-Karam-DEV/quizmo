@@ -1,41 +1,37 @@
 "use client";
 
-import { getAvatarOption, getInitials } from "@/lib/quizmo/avatars";
+import { getAvatarOption } from "@/lib/quizmo/avatars";
+import { getInitials } from "@/lib/quizmo/avatars";
 
 interface PlayerAvatarProps {
   nickname?: string | null;
   avatar?: string | null;
-  size?: "sm" | "md" | "lg";
+  joinIndex?: number;
   inverted?: boolean;
   className?: string;
 }
 
-const SIZE_CLASSES = {
-  sm: "h-7 w-7 text-xs",
-  md: "h-9 w-9 text-sm",
-  lg: "h-11 w-11 text-base",
-} as const;
-
 export function PlayerAvatar({
   nickname,
   avatar,
-  size = "md",
+  joinIndex,
   inverted = false,
   className = "",
 }: PlayerAvatarProps) {
-  const option = getAvatarOption(avatar);
+  const option = getAvatarOption(avatar, joinIndex);
   const initials = getInitials(nickname);
-
-  const colorClasses = inverted
-    ? option.id === "ink" || option.id === "ink-cream"
-      ? "bg-bg-start text-ink border-2 border-bg-start"
-      : `${option.bgClass} ${option.textClass} border-2 border-surface/20`
-    : `${option.bgClass} ${option.textClass} border-2 ${option.borderClass}`;
+  const borderClass =
+    inverted && option.id === "ink" ? "border-[#FAF0CA]" : "border-ink";
 
   return (
     <span
       aria-hidden="true"
-      className={`font-expanded inline-flex shrink-0 select-none items-center justify-center rounded-[6px] uppercase tracking-tight leading-none ${SIZE_CLASSES[size]} ${colorClasses} ${className}`}
+      dir="auto"
+      style={{
+        backgroundColor: option.bg,
+        color: option.fg,
+      }}
+      className={`font-expanded inline-flex h-9 w-9 shrink-0 select-none items-center justify-center overflow-hidden rounded-[8px] border-2 px-1 text-[14px] leading-none uppercase tracking-tight sm:h-11 sm:w-11 ${borderClass} ${className}`}
     >
       {initials}
     </span>

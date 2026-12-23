@@ -97,7 +97,7 @@ export function PodiumView({
                 <span>Fastest finger</span>
               </div>
               <div className="flex items-center gap-3">
-                <PlayerAvatar nickname={highlights.fastestFinger.nickname} avatar={highlights.fastestFinger.avatar} size="md" />
+                <PlayerAvatar nickname={highlights.fastestFinger.nickname} avatar={highlights.fastestFinger.avatar} />
                 <div className="min-w-0">
                   <p className="font-expanded truncate text-xl text-ink">
                     {highlights.fastestFinger.nickname}
@@ -209,7 +209,6 @@ function PodiumSlot({ entry, place, isSelf, heightClass }: PodiumSlotProps) {
         <PlayerAvatar
           nickname={entry.nickname}
           avatar={entry.avatar}
-          size="lg"
           inverted={isFirst}
         />
         <div className="min-w-0 space-y-1">

@@ -4,10 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle } from "lucide-react";
-import { PlayerAvatar } from "@/components/player-avatar";
 import { StageHeader } from "@/components/stage-header";
 import { getRoomBundleByPin, joinRoomAsPlayer } from "@/lib/quizmo/api";
-import { AVATAR_OPTIONS, type AvatarId } from "@/lib/quizmo/avatars";
 import {
   formatPin,
   normalizePin,
@@ -27,7 +25,6 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
   const router = useRouter();
   const [pin, setPin] = useState(initialPin);
   const [nickname, setNickname] = useState("");
-  const [avatar, setAvatar] = useState<AvatarId>("ink");
   const [teamMode, setTeamMode] = useState(false);
   const [preferredTeam, setPreferredTeam] = useState<TeamId | "auto">("auto");
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +93,7 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
         : null;
 
       const player = await joinRoomAsPlayer(bundle.room.id, trimmedNickname, {
-        avatar,
+        joinIndex: bundle.players.length,
         team: assignedTeam,
       });
 
@@ -186,37 +183,6 @@ export function PlayerJoinForm({ initialPin }: PlayerJoinFormProps) {
                 className="min-h-14 w-full rounded-[6px] border-2 border-ink bg-surface px-4 text-lg font-medium text-ink focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
               />
             </div>
-
-            <fieldset className="space-y-2">
-              <legend className="text-base font-bold text-ink">
-                Pick a badge color
-              </legend>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {AVATAR_OPTIONS.map((option) => {
-                  const selected = avatar === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      aria-label={option.label}
-                      aria-pressed={selected}
-                      onClick={() => setAvatar(option.id)}
-                      className={`flex min-h-12 cursor-pointer items-center justify-center rounded-[6px] border-2 p-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue ${
-                        selected
-                          ? "border-blue bg-blue/10"
-                          : "border-ink/20 bg-surface hover:border-ink"
-                      }`}
-                    >
-                      <PlayerAvatar
-                        nickname={nickname.trim() || "ME"}
-                        avatar={option.id}
-                        size="md"
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
 
             {teamMode ? (
               <fieldset className="space-y-2">

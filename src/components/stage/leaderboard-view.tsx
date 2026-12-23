@@ -114,7 +114,7 @@ export function LeaderboardView({
                       {entry.rank}
                     </span>
 
-                    <PlayerAvatar nickname={entry.nickname} avatar={entry.avatar} size="md" />
+                    <PlayerAvatar nickname={entry.nickname} avatar={entry.avatar} />
 
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                       <span className="truncate text-lg font-bold text-ink">

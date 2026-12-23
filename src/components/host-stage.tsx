@@ -303,13 +303,13 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
               result.room.id,
               DEMO_BOT_PROFILES.map((profile, idx) => ({
                 nickname: profile.nickname,
-                avatar: profile.avatar,
                 team: roomTeamMode
                   ? idx % 2 === 0
                     ? "Red"
                     : "Blue"
                   : null,
-              }))
+              })),
+              initialPlayers.length
             );
             if (!active) return;
             const seen = new Set(initialPlayers.map((player) => player.id));
@@ -994,9 +994,9 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
         bundle.room.id,
         DEMO_BOT_PROFILES.map((profile, idx) => ({
           nickname: profile.nickname,
-          avatar: profile.avatar,
           team: teamMode ? (idx % 2 === 0 ? "Red" : "Blue") : null,
-        }))
+        })),
+        playersRef.current.length
       );
       setPlayers((prev) => {
         const seen = new Set(prev.map((player) => player.id));
@@ -1347,7 +1347,7 @@ export function HostStage({ pin, isDemoMode }: HostStageProps) {
                             className="flex items-center justify-between gap-3 border-b-2 border-ink/15 py-3"
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-3">
-                              <PlayerAvatar nickname={player.nickname} avatar={player.avatar} size="md" />
+                              <PlayerAvatar nickname={player.nickname} avatar={player.avatar} />
                               <div className="min-w-0 flex-1">
                                 <span className="block truncate text-lg font-bold text-ink">
                                   {player.nickname}
