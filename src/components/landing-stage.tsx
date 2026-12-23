@@ -8,7 +8,6 @@ import {
   Loader2,
   Play,
   Plus,
-  Radio,
 } from "lucide-react";
 import { StageHeader } from "@/components/stage-header";
 import {
@@ -63,6 +62,18 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
     };
   }, [supabaseReady]);
 
+  useEffect(() => {
+    const resetBusy = () => {
+      setDemoLaunching(false);
+      setHostingQuizId(null);
+    };
+    window.addEventListener("pageshow", resetBusy);
+    return () => {
+      window.removeEventListener("pageshow", resetBusy);
+      resetBusy();
+    };
+  }, []);
+
   async function handleStartDemo() {
     if (!supabaseReady) {
       setActionError("Connect Supabase environment variables to launch a demo room.");
@@ -114,21 +125,7 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
 
   return (
     <div className="pt-safe pb-safe flex min-h-[100dvh] flex-col bg-canvas">
-      <StageHeader
-        rightSlot={
-          <div className="flex items-center gap-2 rounded-full border border-hairline bg-surface px-3 py-1.5 font-mono text-xs text-ink-secondary tabular-nums">
-            <Radio
-              className={`h-3.5 w-3.5 ${
-                supabaseReady ? "text-lime" : "text-ink-muted"
-              }`}
-              strokeWidth={1.75}
-            />
-            <span className="hidden sm:inline">
-              {supabaseReady ? "Live backend" : "Backend offline"}
-            </span>
-          </div>
-        }
-      />
+      <StageHeader />
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-12 px-5 py-8 sm:px-8 sm:py-12">
         {/* Hero Stage */}
@@ -228,10 +225,6 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
                 <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </form>
-
-            <p className="mt-4 text-center text-xs text-ink-muted">
-              No account needed. Enter the PIN shown on the host screen.
-            </p>
           </div>
         </section>
 
@@ -341,13 +334,6 @@ export function LandingStage({ supabaseReady }: LandingStageProps) {
           )}
         </section>
       </main>
-
-      <footer className="mt-auto border-t border-hairline">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-4 text-xs text-ink-muted sm:px-8">
-          <span>Quizmo · Live Stage Edition</span>
-          <span className="font-mono tabular-nums">Next.js · Tailwind · Supabase</span>
-        </div>
-      </footer>
     </div>
   );
 }
