@@ -26,10 +26,11 @@ export function PlayerAvatar({
   const option = getAvatarOption(avatar);
   const initials = getInitials(nickname);
 
-  const colorClasses =
-    inverted && (option.id === "ink" || option.id === "outline")
-      ? "bg-bg text-ink border-2 border-bg"
-      : `${option.bgClass} ${option.textClass} border-2 ${option.borderClass}`;
+  const colorClasses = inverted
+    ? option.id === "ink" || option.id === "ink-cream"
+      ? "bg-bg-start text-ink border-2 border-bg-start"
+      : `${option.bgClass} ${option.textClass} border-2 border-surface/20`
+    : `${option.bgClass} ${option.textClass} border-2 ${option.borderClass}`;
 
   return (
     <span

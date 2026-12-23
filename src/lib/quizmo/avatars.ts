@@ -1,4 +1,10 @@
-export type AvatarId = "ink" | "blue" | "red" | "cream" | "sand" | "outline";
+export type AvatarId =
+  | "ink"
+  | "ink-cream"
+  | "cream"
+  | "sand"
+  | "peach"
+  | "paper";
 
 export interface AvatarOption {
   id: AvatarId;
@@ -17,18 +23,11 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     borderClass: "border-ink",
   },
   {
-    id: "blue",
-    label: "Royal Blue",
-    bgClass: "bg-blue",
-    textClass: "text-surface",
-    borderClass: "border-blue",
-  },
-  {
-    id: "red",
-    label: "Vermilion",
-    bgClass: "bg-red",
-    textClass: "text-surface",
-    borderClass: "border-red",
+    id: "ink-cream",
+    label: "Espresso",
+    bgClass: "bg-ink",
+    textClass: "text-bg-start",
+    borderClass: "border-ink",
   },
   {
     id: "cream",
@@ -39,13 +38,20 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
   },
   {
     id: "sand",
-    label: "Sand",
-    bgClass: "bg-bg",
+    label: "Apricot",
+    bgClass: "bg-bg-mid",
     textClass: "text-ink",
     borderClass: "border-ink",
   },
   {
-    id: "outline",
+    id: "peach",
+    label: "Peach",
+    bgClass: "bg-bg-end",
+    textClass: "text-ink",
+    borderClass: "border-ink",
+  },
+  {
+    id: "paper",
     label: "Paper",
     bgClass: "bg-surface",
     textClass: "text-ink",
@@ -56,12 +62,15 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
 const VALID_AVATAR_IDS = new Set<string>(AVATAR_OPTIONS.map((a) => a.id));
 
 const LEGACY_MAP: Record<string, AvatarId> = {
+  blue: "ink-cream",
+  red: "peach",
+  outline: "paper",
   ring: "ink",
-  diamond: "blue",
-  triangle: "red",
-  square: "cream",
-  star: "sand",
-  hex: "outline",
+  diamond: "cream",
+  triangle: "peach",
+  square: "sand",
+  star: "ink-cream",
+  hex: "paper",
 };
 
 export function normalizeAvatarId(value?: string | null): AvatarId {
